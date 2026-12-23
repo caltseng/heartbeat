@@ -114,4 +114,4 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   }
 ];
 
-export const IMPORT_INTRO = 'Keep original exports in a private import folder outside Git. Approve each account, date range and import separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.';
+export const IMPORT_INTRO = 'Keep original exports in a private import folder outside Git. Approve only new accounts, sources or date ranges; routine imports have standing approval. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.';

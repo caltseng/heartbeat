@@ -1,7 +1,9 @@
 # Private dashboard refresh
 
 On owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`), use official
-`gwscli` for approved Sheet reads. [Preserve originals and digests](../privacy.md).
+`gwscli` for Sheet reads. [Standing-approval](../privacy.md#standing-owner-approval-for-routine-bounded-runs)
+runs need no owner prompt; agents type the refresh phrase.
+[Preserve originals and digests](../privacy.md).
 
 ### Restore Graphiti without the npm registry
 
@@ -15,18 +17,18 @@ to `node_modules\graphiti`; rebuild.
 For new inputs, follow the [import guide](../import-data.md) and
 [source cost checklist](../development.md#adding-a-collector).
 Before refreshing, check the owner's private pending-gate list (source and PR).
-Run `32a3abf9` for each listed source before publishing its next authorized
+Run `32a3abf9` for each listed source before publishing its next
 refresh. Clear entries only after a pass or revert; fix or revert failures.
 
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
 | Gmail | [Import from Takeout](#gmail-from-takeout) or [continue across gwscli folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
-| Messages | Approved `--observations` batches; separately approved identities and reviewed bindings. |
-| WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
+| Messages | Saved `--observations` batches; separately approved identities and reviewed bindings. |
+| WhatsApp | [Saved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Pin the Instagram Accounts Center ZIP and every Facebook Accounts Center Messages ZIP part in `sources.nativeMetaRequest`. Use a separate profile for optional Messenger encrypted storage. Leave originals intact. |
-| Muse | [Daily Drive folder](#daily-muse-from-drive) or approved files (repeat `--muse`); keep separate from native exports. |
+| Muse | [Daily Drive folder](#daily-muse-from-drive) or saved files (repeat `--muse`); keep separate from native exports. |
 
 Sheet reads preserve typed status and original grids, excluding formula diagnostics.
 Set `cli.spreadsheetFlag: "spreadsheetId"`, pin SHA-256 of exact
@@ -62,7 +64,7 @@ npm run contacts:retrieve-save -- --groupme "<part1.zip>" "<part2.zip>" --output
 ```
 
 Pin the digest and absolute `<runDirectory>\groupme\groupme-metadata.zip`. Use a
-separate, empty, approved `outputRoot`. Refresh verifies the rebuilt ZIP before
+separate, empty `outputRoot`. Refresh verifies the rebuilt ZIP before
 extraction. Maintain authority/retention; approve photos separately.
 
 ### Gmail across run folders
@@ -78,8 +80,8 @@ Resumed runs reuse the `muse` checkpoint; start a fresh refresh for newer saves.
 
 ### Gmail from Takeout
 
-[Export only approved Mail labels](../import-data.md#google-takeout-no-gmail-api-calls).
-Follow the linked steps to import headers locally.
+[Export only approved Mail labels](../import-data.md#google-takeout-no-gmail-api-calls)
+and import headers locally.
 
 Keep earlier inputs; add `--gmail "<folder>\gmail-takeout-metadata.json"` to
 `recipe.args`. Gains: private `contact-import.json`.
@@ -101,7 +103,7 @@ npm run contacts:refresh -- --config "<private refresh.json>"
 ```
 
 Conversion never overwrites. Review `--output`, `--native-meta` and legacy
-Sheet directory/baseline replacements before typing the displayed approval phrase.
+Sheet directory/baseline replacements before typing the displayed phrase.
 
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and
@@ -118,9 +120,9 @@ require reviewed evidence.
 ## 3. Failure or rollback
 
 Keep `private-refresh-receipt.json`, checkpoints and recoveries local, never in
-chat. Resume transient failures with unchanged config and approved Sheet schema
+chat. Resume transient failures with unchanged config and pinned Sheet schema
 digest; completed steps and committed Sheet bundles aren't replayed. Reconcile
-uncommitted Sheet/protected runs before fresh approval. After all writers stop,
+uncommitted Sheet/protected runs before rerunning. After all writers stop,
 remove only confirmed crash scratch and stale locks. Changed inputs/code require
 a fresh run. Fix the named source and field; `--exclude-critical-field source:field`
 requires an explicit owner exclusion. Keep recoveries.

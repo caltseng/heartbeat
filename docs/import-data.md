@@ -1,6 +1,6 @@
 # Import data
 
-Keep original exports in a private import folder outside Git. Approve each account, date range and import separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
+Keep original exports in a private import folder outside Git. Approve only new accounts, sources or date ranges; routine imports have standing approval. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
 
 Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).
 
@@ -112,8 +112,8 @@ fields, budget, processor access and private destination before starting
    phone's JSON unchanged in a fresh private folder outside Git; don't paste it
    into agent chat. Different phones may return different chats and dates.
 3. Repeat `--muse "<texts.json>"` once per phone in your `contacts:csv` command.
-   Preview import is a separate approval. Keep existing `--observations` and
-   decision inputs. Gaps mean unknown activity.
+   The [standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs) covers importing it.
+   Keep existing `--observations` and decision inputs. Gaps mean unknown activity.
 
 ```text
 Look through my Google Messages conversations, newest first, from <start date> to now, up to 100 conversations. Also include my conversation with <name> even if it's older. Skip short-code, bot and business senders.
@@ -134,15 +134,15 @@ Rules: write every time exactly like 2026-12-21T10:31:00-08:00, with seconds and
    the JSON exports or add each daily filename to the recipe. Keep run and
    dashboard outputs in non-synced folders outside Git.
 3. After Drive finishes syncing, set `runDirectory` to a new empty folder and run
-   `npm run contacts:refresh -- --config "<private refresh.json>"`. Approve the
-   run in your terminal, then open **Sources** to see the newest import per source.
+   `npm run contacts:refresh -- --config "<private refresh.json>"`. Type the displayed
+   phrase ([standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs)), then open **Sources** to see the newest import per source.
 
 Heartbeat reads only the known chat-recency JSON exports from that folder and
 never changes it. It imports names, participant IDs, chat types and dates, not
 message content. The run's `muse` checkpoint saves each validated original once
 with its date and digest; resuming that run reuses the checkpoint instead of a
 newer Drive save. If capture stopped before the checkpoint was verified, start a
-fresh approved refresh. **Sources** warns when a platform's newest export is more
+fresh refresh. **Sources** warns when a platform's newest export is more
 than two days old; older saves of that platform no longer age it. Keep or remove
 private run copies per your approved retention.
 Last contact uses the newest reported activity in either direction, or the
