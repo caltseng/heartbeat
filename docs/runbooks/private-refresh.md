@@ -2,7 +2,7 @@
 
 On owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`), use official
 `gwscli` for Sheet reads. [Standing-approval](../privacy.md#standing-owner-approval-for-routine-bounded-runs)
-runs need no owner prompt; agents type the refresh phrase.
+runs need no owner prompt; add `--standing-approval`; baseline: an earlier published `sheet/refresh/bundle/sheet-snapshot.json`.
 [Preserve originals and digests](../privacy.md).
 
 ### Restore Graphiti without the npm registry
@@ -94,16 +94,17 @@ Precreate non-nested run, native output and target directories.
 Resume with unchanged inputs, config, directory and revision.
 
 Convert an ordered `contacts:csv` array (bare or `{"args":[...]}`); map other
-formats to flag/value pairs. Paths resolve relative to the legacy file. Set
+formats to flag/value pairs. Paths resolve legacy-file-relative. Set
 `recipe.args: []`, sources and targets in the private template:
 
 ```powershell
 npm run contacts:refresh -- --convert-recipe "<legacy.json>" --template "<template.json>" --config "<new private refresh.json>"
-npm run contacts:refresh -- --config "<private refresh.json>"
+npm run contacts:refresh -- --standing-approval --config "<private refresh.json>"
 ```
 
 Conversion never overwrites. Review `--output`, `--native-meta` and legacy
-Sheet directory/baseline replacements before typing the displayed phrase.
+Sheet directory/baseline replacements first; out-of-scope runs fail
+with `refresh_standing_scope`.
 
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and
