@@ -1,23 +1,22 @@
 # Private dashboard refresh
 
-Use owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`) and
-official `gwscli` for approved Sheet reads. Follow [private handling](../privacy.md)
-and preserve original files and digests.
+On owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`), use official
+`gwscli` for approved Sheet reads. [Preserve originals and digests](../privacy.md).
 
 ### Restore Graphiti without the npm registry
 
-With other dependencies installed, stop builds; move `node_modules\graphiti`
-aside, never overlay it. Extract the lockfile archive:
+With other dependencies installed, stop builds and move `node_modules\graphiti`
+aside; don't overlay it. Extract the lockfile archive:
 `tar.exe -xf <locked-vendor-tgz> -C <empty-folder>`. Move `<empty-folder>\package`
 to `node_modules\graphiti`; rebuild.
 
 ## 1. Prepare approved inputs
 
-Before acquiring new inputs, use the [import guide](../import-data.md) and
+For new inputs, follow the [import guide](../import-data.md) and
 [source cost checklist](../development.md#adding-a-collector).
-Check the owner's private pending-gate list (source and PR) before refreshing. Run
-`32a3abf9` on each listed source at its next authorized refresh, before
-publication. Fix or revert failures; clear entries only after a pass or revert.
+Before refreshing, check the owner's private pending-gate list (source and PR).
+Run `32a3abf9` for each listed source before publishing its next authorized
+refresh. Clear entries only after a pass or revert; fix or revert failures.
 
 | Source | Save in a private input folder |
 | --- | --- |
@@ -86,15 +85,9 @@ Keep earlier inputs; add `--gmail "<folder>\gmail-takeout-metadata.json"` to
 
 ## 2. Run or resume
 
-The dashboard and Sheet helper are the usual way to change contacts. When a
-[readable-tab cutover or rollback](readable-contact-tab.md) calls for a writer
-pause, pause the helper and scheduled or manual refreshes, not the owner's
-Sheet edits or sorts. If the migration's existing checks detect a concurrent
-Sheet change, stop and follow that runbook without overwriting the change.
-
 See [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
-Paths are config-relative; requests retain their path rules.
-Precreate separate, non-nested run, native output and target directories.
+Paths are config-relative except where requests specify otherwise.
+Precreate non-nested run, native output and target directories.
 Resume with unchanged inputs, config, directory and revision.
 
 Convert an ordered `contacts:csv` array (bare or `{"args":[...]}`); map other
@@ -117,21 +110,24 @@ Check `connections.html` before Chromium (**797 px**, **320 px**) and publicatio
 Prepare recoveries; back up and remove obsolete pages; copy verified
 photos/pages, Home last. Never publish exports/manifests.
 
-Old chart bookmarks redirect to `connections.html`. The sidebar shows
-"Using saved Sheet" until the helper confirms a matching sync. Store group tags
-and same-person links require reviewed evidence.
+Old chart bookmarks redirect to `connections.html`. "Using saved Sheet" stays
+until the helper confirms matching sync. Store group tags and same-person links
+require reviewed evidence.
 
 ## 3. Failure or rollback
 
-Inspect `private-refresh-receipt.json`, checkpoints and recoveries locally, never
-in chat. Resume transient failures with unchanged config and approved Sheet schema
+Keep `private-refresh-receipt.json`, checkpoints and recoveries local, never in
+chat. Resume transient failures with unchanged config and approved Sheet schema
 digest; completed steps and committed Sheet bundles aren't replayed. Reconcile
-uncommitted Sheet/protected runs before fresh approval. Remove only confirmed crash
-scratch and stale locks after all writers stop. Changed inputs/code require a fresh
-run. Fix the named source and field; use `--exclude-critical-field source:field`
-only for explicit owner exclusions, never as a workaround. Keep recoveries.
+uncommitted Sheet/protected runs before fresh approval. After all writers stop,
+remove only confirmed crash scratch and stale locks. Changed inputs/code require
+a fresh run. Fix the named source and field; `--exclude-critical-field source:field`
+requires an explicit owner exclusion. Keep recoveries.
 
-For a partial publication, resume or restore the prior view:
+For [Sheet cutover or rollback](readable-contact-tab.md), pause helper and
+refresh writers only; reconcile detected Sheet conflicts without overwriting edits.
+
+For partial publication, resume or restore:
 
 ```powershell
 npm run contacts:refresh -- --rollback --config "<private refresh.json>"
