@@ -492,7 +492,7 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           }
           if (nameKey && source.nativeProfile && 'reportedChatId' in member) {
             // Native export slots are stable; only an ID-less, uniquely named slot may carry its v4 slot hash forward.
-            const legacy = legacyChatReviewKey(member), value = unanchored === nameKey ? account : null;
+            const legacy = legacyChatReviewKey(member), value = unanchored === nameKey ? nameKey : null;
             const previous = context.reviewNativeSlots.get(legacy);
             context.reviewNativeSlots.set(legacy, previous === undefined || previous === value ? value : null);
           }
@@ -1787,6 +1787,20 @@ function accountsAt(context: ConnectionContext, entries: ConnectionContext['entr
     const account = entry.member && context.reviewAccounts?.get(entry.member);
     return account ? [account] : [];
   }));
+}
+
+// Earlier native-thread accounts of an Instagram DM that now has a stabler account; a rejection saved under one still
+// names that account, unless it now belongs to more than one.
+function reviewRejectionAliases(context: ConnectionContext) {
+  const aliases = new Map<string, string | null>();
+  for (const [member, account] of context.reviewAccounts ?? []) {
+    for (const alias of [context.priorNativeReviewAccounts.get(member), ...context.nativeThreadRejectionAliases.get(member) ?? []]) {
+      if (!alias || alias === account) continue;
+      const previous = aliases.get(alias);
+      aliases.set(alias, previous === undefined || previous === account ? account : null);
+    }
+  }
+  return aliases;
 }
 
 function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, ConnectionContext['entries']>) {
@@ -3587,7 +3601,8 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs,
-      reviewNameAccounts: context.reviewNameAccounts, reviewNativeSlots: context.reviewNativeSlots } : {}),
+      reviewNameAccounts: context.reviewNameAccounts, reviewNativeSlots: context.reviewNativeSlots,
+      reviewRejectionAliases: reviewRejectionAliases(context) } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     ...(contactFallbackDays.size && { contactFallbackDays }),
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,

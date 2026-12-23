@@ -11,7 +11,9 @@ import { deduplicateMuseChats, type MuseRecency } from '../links/messages-observ
 import { mergeNativeMeta, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { saveOwnerNameRule } from '../links/self-links.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { legacyChatReviewKey } from '../model/connection-identity.ts';
 import type { ConnectionModel, MuseSource, PeopleLinks } from '../model/connection-types.ts';
+import { stablePeopleReview } from '../model/people-review.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
@@ -161,9 +163,16 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     inputDigest: 'b'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: now, retentionBasis: 'fixture',
     gaps: [], limitations: [], records: [{ chatType: 'one_to_one', reportedChatId: '10000', reportedLatestSentAt: now,
       participants: [{ id: null, name: 'Native Only Display' }], instagramUsernameKey: instagramKey('fixture.peer_19') }] };
-  const nativeOnly = reviewFor(build(undefined, mergeNativeMeta([], [native]).graph));
+  const nativeOnlyGraph = build(undefined, mergeNativeMeta([], [native]).graph);
+  const nativeOnly = reviewFor(nativeOnlyGraph);
   const nativeRow = nativeOnly.rows.find(row => row.autoJoin?.name === 'Native Only Display');
   assert.ok(nativeRow);
+  const byContact = new Map(snapshot.contacts.map(row => [row.sourceKey, row]));
+  const v4Slot = legacyChatReviewKey({ source: 'instagram', reportedChatId: '10000', participantIndex: 0, participantName: 'Native Only Display' });
+  const v4Review = stablePeopleReview({ people: [], rejections: [{ person: 'f'.repeat(64), contact, accounts: [v4Slot] }] } as
+    unknown as PeopleLinks, nativeOnlyGraph, byContact);
+  assert.deepEqual([v4Review.attention, v4Review.rejections[0]?.accounts], [[], nativeRow.identity?.accounts],
+    'a v4 slot rejection follows its unchanged native slot after it gains a thread anchor');
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(nativeOnly, [{ person: nativeRow.key, contact, kind: 'rejected' }], now)));
   const overlap: MuseRecency = { source: 'instagram', retrievedAt: now, gaps: [], records: [{
     chatType: 'direct', reportedChatId: '10000', reportedLatestSentAt: now, nativeEvidenceVerified: false,
@@ -173,6 +182,11 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   assert.equal(build(undefined, merged).nodes.find(node => node.sheetContactKey === contact)?.label, 'Robin Grove');
   const rejection = readPeopleLinks(links, 'synthetic');
   assert.ok(build(rejection, merged).nodes.some(node => node.label === 'New Muse Display' && !node.sheetContactKey));
+  // The importer filters saved decisions through stable review before the graph sees them.
+  const stable = stablePeopleReview(rejection, build(undefined, merged), byContact);
+  assert.deepEqual([stable.rejections.length, stable.attention.length], [1, 0]);
+  assert.ok(build({ ...rejection, rejections: stable.rejections }, merged).nodes
+    .some(node => node.label === 'New Muse Display' && !node.sheetContactKey), 'the rejected auto-join stays blocked');
   delete native.records[0].instagramUsernameKey;
   overlap.records[0].participants[0].name = 'Robin Grove';
   const withoutHandle = mergeNativeMeta([overlap], [native]).graph;

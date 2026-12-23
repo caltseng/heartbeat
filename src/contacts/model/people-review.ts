@@ -258,9 +258,14 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
       members: [...anchors, ...members], identity: { accounts } }));
   });
   const titleAccounts = new Set(graph.messagesTitleNameJoins?.map(join => join.account));
+  // The graph still honors a rejection saved under a superseded native-thread account, so carry it to that account.
+  const resolveRejection = (key: string) => {
+    const alias = graph.reviewRejectionAliases?.get(key);
+    return resolve(key) ?? (alias && byAccount.has(alias) ? alias : null);
+  };
   const savedRejections = coalesceRejections((links.rejections ?? []).map(rejection => {
     if (!rejection.accounts) return rejection;
-    const groups = translatedGroups(rejection.together ?? [rejection.accounts], resolve);
+    const groups = translatedGroups(rejection.together ?? [rejection.accounts], resolveRejection);
     const { together, ...base } = rejection;
     return { ...base, ...reviewPersonKey(groups.flat()), ...(groups.length > 1 ? { together: groups } : {}) };
   }));
