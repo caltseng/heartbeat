@@ -114,4 +114,4 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   }
 ];
 
-export const IMPORT_INTRO = 'Keep original exports in a private import folder outside Git. Routine Sheet reads, Gmail catch-ups and saved-export imports run under the owner\'s standing approval; approve new accounts, sources or wider date ranges separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.';
+export const IMPORT_INTRO = 'Keep original exports in a private import folder outside Git. Routine imports run under the owner\'s standing approval; approve new accounts, sources or date ranges separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.';

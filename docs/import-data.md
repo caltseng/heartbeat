@@ -1,6 +1,6 @@
 # Import data
 
-Keep original exports in a private import folder outside Git. Routine Sheet reads, Gmail catch-ups and saved-export imports run under the owner's standing approval; approve new accounts, sources or wider date ranges separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
+Keep original exports in a private import folder outside Git. Routine imports run under the owner's standing approval; approve new accounts, sources or date ranges separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
 
 Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).
 
@@ -112,8 +112,7 @@ fields, budget, processor access and private destination before starting
    phone's JSON unchanged in a fresh private folder outside Git; don't paste it
    into agent chat. Different phones may return different chats and dates.
 3. Repeat `--muse "<texts.json>"` once per phone in your `contacts:csv` command.
-   Importing the saved JSON then falls under the
-   [standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs).
+   The [standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs) covers importing it.
    Keep existing `--observations` and decision inputs. Gaps mean unknown activity.
 
 ```text
@@ -135,10 +134,8 @@ Rules: write every time exactly like 2026-12-21T10:31:00-08:00, with seconds and
    the JSON exports or add each daily filename to the recipe. Keep run and
    dashboard outputs in non-synced folders outside Git.
 3. After Drive finishes syncing, set `runDirectory` to a new empty folder and run
-   `npm run contacts:refresh -- --config "<private refresh.json>"`. Type the
-   displayed phrase in your terminal after review; routine runs need no separate
-   owner approval ([standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs)).
-   Then open **Sources** to see the newest import per source.
+   `npm run contacts:refresh -- --config "<private refresh.json>"`. Confirm in
+   your terminal ([standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs)), then open **Sources** to see the newest import per source.
 
 Heartbeat reads only the known chat-recency JSON exports from that folder and
 never changes it. It imports names, participant IDs, chat types and dates, not

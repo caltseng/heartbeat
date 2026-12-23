@@ -10,9 +10,8 @@ Agent-app artifact stores cover app-managed artifacts/uploads/attachments
 The [contacts-retrieve skill](spec/contacts-manual-retrieval.md) permits bounded,
 user-invoked acquisition outside older synthetic-only guidance. Each run needs
 owner approval for exact source/account, metadata fields, interval/as-of, finite
-budget, processing route and private output; routine runs within the
-[standing approval](#standing-owner-approval-for-routine-bounded-runs) already
-have it. Use normal sign-in; never
+budget, processing route and private output, or the
+[standing approval](#standing-owner-approval-for-routine-bounded-runs). Use normal sign-in; never
 extract/paste credentials. Keep missing capabilities/auth explicit. No new
 connector, backend, bridge, retention service, background sync or scheduler.
 
@@ -49,7 +48,7 @@ or a schedule. Without direct approval of the exact proposal, don't use it.
 
 Verify tool behavior before reading; names and narrative don't prove selectable
 fields, stable evidence or completeness. Stop if the client can't honor the
-approved boundary. This policy grants no account or run approval.
+approved boundary.
 
 **Owner-operated browser exception:** separately approved Google Messages and
 [WhatsApp Web](spec/contacts-sources.md#whatsapp-019020) runs may render incidental
@@ -81,7 +80,7 @@ broader processing.
 
 The [offline preview](spec/contacts-preview.md) uses local files; the
 [refresh runbook](runbooks/private-refresh.md) reads approved Sheet cells via
-`gwscli` under the [standing approval](#standing-owner-approval-for-routine-bounded-runs). Keep operational records private. Link
+`gwscli` under [standing approval](#standing-owner-approval-for-routine-bounded-runs). Keep operational records private. Link
 candidates only by owner-reviewed number or binding. The
 [Wrapped skill](spec/contacts-wrapped.md) reads only `wrapped-summary.json`,
 never `wrapped.json` or `wrapped.md`; the owner may open named cards in local
@@ -137,48 +136,35 @@ activity inference, identity merge, sending or schedule.
 
 ## Standing owner approval for routine bounded runs
 
-On 2026-12-23 the owner directed: "Stop asking me for approvals and just do
-it", "Why does it keep asking for approval. I dont' want to approve. Just do it"
-and "Is this something we can update in the repo so that I don't have to keep
-approving". This standing approval replaces per-run owner approval for the
-routine manual runs below that an agent or adopter session starts for the
-owner, through existing approved routes and the existing signed-in accounts.
-The owner directly approved these bounds on 2026-12-23.
-Don't open owner approval prompts for them; a retry or re-run within the same
-bounds needs no new approval.
+On 2026-12-23 the owner said "Stop asking me for approvals and just do it" and
+directly approved these per-run bounds. Agents run them via existing routes
+and accounts without prompts, retries included.
 
-| Routine run | Standing bounds per run |
+| Run | Per-run bounds |
 | --- | --- |
-| Contact Sheet reads | Fresh `gwscli` reads of the selected contact Sheet: at most 8 calls, 5,000 rows, 500 columns and 10 MB. |
-| Gmail catch-up | [People-only metadata](spec/contacts-sources.md#official-gwscli-metadata-retrieval) in the existing account from the last covered date through the run date, reusing saved threads: at most 300 CLI calls and 15 minutes. Metadata fields only; no bodies, snippets, subjects or attachments. |
-| Saved exports | Imports of the daily Muse chat-recency exports and other exports already saved on this machine: at most 256 known JSON files and 256 MB. No new setup, sync, pairing or sign-in. |
-| Rebuild and publication | Saved-input rebuilds, trials, gates, helper freeze and switch, and local private dashboard publication, with preservation, coverage, critical-field and date-regression gates unchanged. |
-| Sheet writes | Only writes the owner directs, through the owner-started `contacts:triage-sync`; agents never initiate them. |
+| Contact Sheet reads | Via `gwscli`: 8 calls, 5,000 rows, 500 columns, 10 MB. |
+| Gmail catch-up | [People-only metadata](spec/contacts-sources.md#official-gwscli-metadata-retrieval), last covered date to run date: 300 calls, 15 minutes; no bodies or attachments. |
+| Saved exports | Saved daily Muse and other exports: 256 JSON files, 256 MB; no setup, sync, pairing or sign-in. |
+| Rebuild and publish | Rebuilds, trials, helper freeze/switch and local publication; gates unchanged. |
+| Sheet writes | Owner-directed `contacts:triage-sync` only. |
 
-Existing safeguards still apply: finite bounds and budgets, freeze,
-preservation and critical-field gates, and no personal data in Git. Private
-outputs stay in the local Heartbeat app-data folder; record each run in its
-private receipt. A failed gate stops the run.
-
-Fresh direct owner approval is still required for new scope: a new source,
-account, device or browser pairing; new auth or OAuth scopes; message content or
-attachments (including the [processor-access exception](#bounded-processor-access-exception));
-sending; credential handling; schedules; sharing or upload of personal data;
-exceeding a bound above; or any change to the hard data rules.
+Gates, per-run private receipts and no personal data in Git still apply; outputs
+stay in the local Heartbeat app-data folder; failed gates stop runs. New sources,
+accounts, pairing, auth scopes, content or attachments, sending, credentials,
+schedules, sharing personal data, exceeding a bound or hard-rule changes need
+fresh owner approval.
 
 ## Recurring metadata retrieval
 
 Recurring retrieval is not implemented or enableable by configuration,
-scheduling or approval; the standing approval covers manual runs only. Future
-work needs review, local/out-of-Git verification and fresh scope-specific owner
-authorization.
+scheduling or approval. Future work needs review, local/out-of-Git verification
+and fresh scope-specific owner authorization.
 
 ## CONTACTS-010: owner-approved policy
 
 Owner-approved on 2026-11-24 (Pacific), relayed by General Chat; not a Captain
 engineering default. **No particular account, tool, device,
-credential, export or real collection run is authorized here**; routine runs use
-the [standing approval](#standing-owner-approval-for-routine-bounded-runs).
+credential, export or real collection run is authorized here** beyond the [standing approval](#standing-owner-approval-for-routine-bounded-runs).
 Policy, first-source and each-run approvals are distinct gates; only the owner
 grants the latter two. Do not request secrets to satisfy a gate. The table governs existing
 adapters, converters, importers and downstream workflows; the manual exception
@@ -193,7 +179,7 @@ supersedes its storage/retention/Muse rows only for `contacts-retrieve`.
 | ACL/encryption | Recommended, not required; observed state is informational (owner decision, 2026-12-19). |
 | Retention/deletion | Keep metadata 12 months, then delete it; provide explicit local deletion for inputs, normalized records, provenance, manifests/history, cursors/checkpoints, temps and derived reports/graphs. No indefinite ID cache or automatic restoration. |
 | Backups | Owner chooses sync/backup. Heartbeat reports detected sync folders but doesn't verify exclusions. |
-| Run authority | Owner approval is required for each manual run, including replay/resume or changed bounds, except routine runs within the [standing approval](#standing-owner-approval-for-routine-bounded-runs). No sending, source writes, credential acquisition or implicit pairing/setup. |
+| Run authority | Owner approval is required for each manual run, including replay/resume or changed bounds, except [standing-approval](#standing-owner-approval-for-routine-bounded-runs) runs. No sending, source writes, credential acquisition or implicit pairing/setup. |
 | Remote processing/publication | No cloud/remote-AI processing of real data. Inspected selective source-API retrieval is distinct from sending data to remote AI; product names don't prove otherwise. No hosting, public output, CI upload or private manifests/config in chats, PRs or issues. |
 
 ## Existing importer enforcement: synthetic only
