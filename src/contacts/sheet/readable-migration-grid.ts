@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { canonical, decodeJSON, hashJSON, requireValue } from '../core/lib.ts';
 import { READABLE_COLUMNS } from '../model/sheet-readable.ts';
 import { CHRISTIAN_STATUS_COLUMN, isBlankCell } from '../model/sheet-tables.ts';
+import { reportNotice, stderrClass, type Notice } from '../core/gwscli-notice.ts';
 
 export const MAX_SHEET_BYTES = 10 * 1024 * 1024;
 const MAX_ROWS = 5002, MAX_COLUMNS = 500, MAX_COMMAND = 24000;
@@ -15,15 +16,7 @@ export function columnName(index: number) {
 interface Tab { id: number; title: string; width: number; height: number }
 export interface Grid extends Tab { values: unknown[][] }
 export type Execute = (args: string[]) => Buffer;
-// Only a class is reported, never gwscli output, so the operator can act without exposing Sheet contents.
-export function stderrClass(stderr: string): 'auth' | 'access' | 'other' {
-  if (/sign.?in|log.?in|auth|credential|token|unauthenti|\b401\b/i.test(stderr)) return 'auth';
-  return /permission|forbidden|\b403\b|not found|\b404\b/i.test(stderr) ? 'access' : 'other';
-}
-export type Notice = (kind: ReturnType<typeof stderrClass>) => void;
-export const reportNotice: Notice = kind =>
-  void process.stderr.write(`gwscli printed a notice (${kind}) on a successful read; its output is not shown.\n`);
-
+// Only a failure class is reported, never gwscli output, so the operator can act without exposing Sheet contents.
 function readFailure(result: ReturnType<typeof spawnSync>): [string, string] {
   const error = (result.error as NodeJS.ErrnoException | undefined)?.code, kind = stderrClass(String(result.stderr ?? ''));
   if (error === 'ENOENT' || error === 'EACCES') return ['gwscli did not start; check the request gwscli path.', 'gwscli_not_launched'];

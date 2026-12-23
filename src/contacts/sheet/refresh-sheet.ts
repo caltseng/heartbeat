@@ -5,7 +5,7 @@ import { loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions } from '../model/contact-import.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
-import { reportNotice, stderrClass } from './readable-migration-grid.ts';
+import { reportNotice, stderrClass } from '../core/gwscli-notice.ts';
 import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest, manualOutputLocation } from '../core/lib.ts';
 
 interface RefreshRequest {

@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
@@ -6,7 +6,7 @@ import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { CollectionError, errorCode } from '../core/lib.ts';
 import { fakeGmail, gmailQuery, parseGwscli, type FakeGmailMessage } from '../dev/fake-gwscli.ts';
-import { retrieveGmailMetadata, GWSCLI_NAME_PROVENANCE, PEOPLE_EXCLUSIONS } from './gmail-gwscli.ts';
+import { executeGwscli, retrieveGmailMetadata, GWSCLI_NAME_PROVENANCE, PEOPLE_EXCLUSIONS } from './gmail-gwscli.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
 import { readGmailSnapshots } from './gmail-snapshots.ts';
 
@@ -300,4 +300,14 @@ test('a gwscli response carrying subject, snippet or body is never saved', t => 
     assert.doesNotMatch(savedText(folder), /SECRET/);
     assert.equal(readGmailMetadata(path.join(folder, 'gmail-gwscli-metadata.json'), 'synthetic').observations.length, 0);
   }
+});
+
+test('a gwscli read that exits cleanly with a notice succeeds and reports only its class', t => {
+  const script = path.join(tempFolder(t, 'gmail-gwscli-notice-'), 'refreshed.js');
+  fs.writeFileSync(script, 'process.stderr.write("Refreshing auth token SECRET"); process.stdout.write("{}")');
+  const limits = { timeoutMs: 60000, maxBytes: 1024 * 1024 }, notices: string[] = [];
+  assert.equal(executeGwscli(process.execPath, kind => notices.push(kind))([script, 'get_thread'], limits).toString(), '{}');
+  assert.deepEqual(notices, ['auth']);
+  assert.throws(() => executeGwscli(process.execPath)(['-e', 'process.exit(1)', 'get_thread'], limits),
+    (error: unknown) => errorCode(error) === 'gwscli_failed');
 });

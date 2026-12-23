@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { CollectionError, array, object, text, instant, requireValue, hash, isDigest, decodeJSON, readPrivateFile, errorCode,
   manualOutputLocation, persistText, openLock, releaseLock, runCLI, flagPairs, readPrivateJSON } from '../core/lib.ts';
 import { emailKey } from '../core/identity.ts';
+import { reportNotice, stderrClass, type Notice } from '../core/gwscli-notice.ts';
 import type { GmailRow, GmailSource, GmailNativeExclusion, GmailNativeProvenance } from './gmail-metadata.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { readGmailSnapshots } from './gmail-snapshots.ts';
@@ -155,13 +156,14 @@ function contentFieldsIn(value: unknown): boolean {
   return Object.entries(value).some(([key, item]) => CONTENT_FIELDS.includes(key) || contentFieldsIn(item));
 }
 
-function executeGwscli(executable: string): Execute {
+export function executeGwscli(executable: string, notice: Notice = reportNotice): Execute {
   return (args, limits) => {
     const result = spawnSync(executable, args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       timeout: limits.timeoutMs, maxBuffer: limits.maxBytes, env: { ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' } });
     requireValue(!result.error && result.status === 0 && result.signal === null,
       `Official gwscli ${args[1]} failed; inspect authentication locally. Rerun the same command to resume.`, 'gwscli_failed');
-    requireValue(result.stderr.length === 0, 'gwscli reported a prompt or warning; inspect locally.', 'gwscli_warning');
+    // Every Gmail call is a read; callers validate the JSON.
+    if (result.stderr.length > 0) notice(stderrClass(result.stderr.toString()));
     return result.stdout;
   };
 }

@@ -25,7 +25,7 @@ import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMerg
 import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
 import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
-import { reportNotice, stderrClass, type Notice } from './readable-migration-grid.ts';
+import { reportNotice, stderrClass, type Notice } from '../core/gwscli-notice.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
