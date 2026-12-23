@@ -37,6 +37,11 @@ strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`
 `sources.manualRuns` validates and saves handoffs, not batches. Use `recipe.args`
 for batches, catalogue, people-links, `--review-edits` (helper `heartbeat-edits.jsonl`, unpinned, always latest) and permitted photo manifests/links
 ([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
+For legacy choices that predate changes to the Sheet, Gmail or other build
+inputs, add `--reviewed-link-inputs` with the
+[exact retained input tuple](../spec/contacts-identity-review.md#saved-review-links-decisions).
+Refresh pins the tuple and its referenced files without adding historical
+activity to the new build.
 
 ### Check reported gaps
 

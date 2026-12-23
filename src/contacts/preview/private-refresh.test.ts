@@ -107,6 +107,22 @@ test('a Gmail folder in the recipe passes and pins every saved copy, earlier one
   assert.ok(files.every(file => loaded.inputs.includes(file)) && !loaded.inputs.includes(copies));
 });
 
+test('refresh pins each historical Review links input alongside its tuple', t => {
+  const f = fixture(t), oldMuse = f.write('old-muse.json', {});
+  const tuple = f.write('review-tuple.json', ['--sheet', path.basename(f.sheetFile), '--time-zone', 'UTC',
+    '--muse', path.basename(oldMuse)]);
+  f.config.recipe.args.push('--reviewed-link-inputs', path.basename(tuple));
+  const loaded = loadPrivateRefreshConfig(f.configFile());
+  for (const file of [tuple, f.sheetFile, oldMuse]) {
+    assert.ok(loaded.inputs.includes(file));
+    assert.ok(loaded.savedBuildFiles.includes(file));
+  }
+  assert.equal(loaded.recipe.reviewedLinkInputs[0].options.sheetFile, f.sheetFile);
+  assert.deepEqual(loaded.recipe.reviewedLinkInputs[0].options.museFiles, [oldMuse]);
+  f.write(path.basename(tuple), ['--sheet', path.basename(f.sheetFile), '--review-edits', 'journal.json']);
+  assert.throws(() => loadPrivateRefreshConfig(f.configFile()), /only specify historical Sheet build inputs/);
+});
+
 test('daily Muse refresh pins unchanged exports and recovers a verified interrupted capture', async t => {
   const f = fixture(t), sync = f.directory('chat-recency');
   const input = path.join(f.root, 'contacts.csv');

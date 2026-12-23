@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodeJSON, hash, manualOutputLocation, object, publish, readPrivateFile, requireValue, text } from '../core/lib.ts';
-import { contactImportArgs } from '../model/contact-import.ts';
+import { contactImportArgs, readReviewedLinkInputs } from '../model/contact-import.ts';
 import { CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS } from '../sources/close-portrait-assets.ts';
 import { GMAIL_COVERAGE_FILE, gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
 import { COVERAGE_LEDGER } from './coverage-ledger.ts';
@@ -59,19 +59,22 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
     return resolve(item, 'Recipe input');
   });
   const { options, flags } = contactImportArgs(args, extras, 'Unsupported or repeated refresh recipe argument.');
-  const { output, nativeMetaFiles, ...buildOptions } = options;
+  const { output, nativeMetaFiles, reviewedLinkInputsFiles, ...buildOptions } = options;
   // A Gmail directory passes every saved copy in it, so earlier copies stay in the build; each is pinned like any original.
   const gmailInputs = typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? [];
   const gmailFiles = gmailSnapshotFiles(gmailInputs);
   if (gmailFiles.length) buildOptions.gmailFile = gmailFiles;
+  const reviewedLinkInputs = readReviewedLinkInputs(reviewedLinkInputsFiles);
+  const reviewedLinkFiles = reviewedLinkInputs.flatMap(tuple => tuple.dependencies);
   const pathInputs = args.flatMap((file, index) => {
     const flag = args[index - 1];
-    if (index % 2 === 0 || literalFlags.has(flag) || flag === '--gmail') return [];
+    if (index % 2 === 0 || literalFlags.has(flag) || flag === '--gmail' || flag === '--reviewed-link-inputs') return [];
     const files = flag === '--portrait-fill' ? [CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS]
       .map(name => path.join(file, name)).filter(manifest => fs.existsSync(manifest)) : [file];
     return [{ flag, files }];
   });
-  const buildFiles = (omit: string) => pathInputs.flatMap(({ flag, files }) => flag === omit ? [] : files).concat(gmailFiles);
+  const buildFiles = (omit: string) => pathInputs.flatMap(({ flag, files }) => flag === omit ? [] : files)
+    .concat(gmailFiles, reviewedLinkFiles);
   const sheetRequest = optionalPath(value.sources.sheetRequest, 'Sheet request');
   const nativeMetaRequest = optionalPath(value.sources.nativeMetaRequest, 'Protected native request');
   const museDirectory = optionalPath(value.sources.museDirectory, 'Synced Muse export folder');
@@ -85,6 +88,7 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
     'GroupMe requires saved ZIP parts and a protected native request.');
   const recipe = {
     ...buildOptions,
+    reviewedLinkInputs,
     friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'),
     friendshipTagProposalsFile: flags.get('--friendship-tag-proposals'),
     reachOutRecordFile: flags.get('--reach-out-decisions'),

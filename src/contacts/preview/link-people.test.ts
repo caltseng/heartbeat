@@ -19,7 +19,7 @@ import { HOUSEHOLDS_TAB, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { readPeopleLinks, validatePeopleLinks } from '../links/link-files.ts';
-import { loadContactImport } from '../model/contact-import.ts';
+import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import { migrateReviewLinks } from '../model/people-review.ts';
 import { readTrackingChoices, trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
@@ -1776,6 +1776,58 @@ test('rejecting a suggestion preserves untouched legacy GroupMe approvals withou
 
 const draftKey = (scope: string) => `heartbeat.linkPeople.v1:${scope}`;
 const importManifest = (output: string) => JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+
+test('an exact historical build tuple recovers scoped choices without carrying forward missing people or old dates', t => {
+  const f = fixture(t), contact = f.target('older');
+  const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const chat = (name: string, id: string | null, day: number) => ({
+    chatType: 'group', reportedChatId: name, reportedLatestSentAt: instant(day), nativeEvidenceVerified: false,
+    participants: [{ name, id }, { name: 'Other Member', id: null }]
+  });
+  const saveMuse = (name: string, source: string, records: ReturnType<typeof chat>[]) =>
+    f.save(name, { ...f.muse, source, records });
+  const messenger = saveMuse('old-messenger.json', 'messenger', [chat('Returning Peer', null, 22), chat('Missing Peer', null, 23)]);
+  const instagram = saveMuse('old-instagram.json', 'instagram', [chat('Returning Peer', 'fixture-handle', 23)]);
+  const text = saveMuse('old-text.json', 'text-messages', [chat('Text Peer', null, 19)]);
+  const prior = { ...f.options, museFiles: [messenger, instagram, text] };
+  const before = f.output('original-tuple');
+  importContactCSV({ ...prior, output: before });
+  const data = f.review(before);
+  const choices = ['Returning Peer', 'Missing Peer'].map(label => ({
+    person: data.rows.find(row => row.label === label).legacyKey, contact, kind: 'confirmed'
+  }));
+  const journal = f.save('historical-journal.json', { kind: 'heartbeat-edits',
+    entries: { [draftKey(hashJSON([data.inputs.reviewEvidenceDigest, null]))]: JSON.stringify(choices) } });
+  const journalBytes = fs.readFileSync(journal);
+  const baseline = f.save('historical-inputs.json', [
+    '--sheet', prior.sheetFile, '--gmail', prior.gmailFile, '--self-links', prior.selfLinksFile, '--time-zone', 'UTC',
+    ...prior.nativeMetaFiles.flatMap(file => ['--native-meta', file]), ...prior.museFiles.flatMap(file => ['--muse', file])
+  ]);
+  const sheet = read(prior.sheetFile);
+  sheet.tabs[0].values.push(['new', 'Another Contact', [], [], [], [], [], '']);
+  const gmail = read(prior.gmailFile);
+  gmail.observations.push({ timestamp: instant(25), direction: 'sent', from: owner, to: ['older@example.invalid'], cc: [] });
+  const current = { ...prior, sheetFile: f.save('current-sheet.json', sheet), gmailFile: f.save('current-gmail.json', gmail),
+    reviewedMuseFiles: [messenger, instagram], reviewEditsFile: journal,
+    museFiles: [saveMuse('new-messenger.json', 'messenger', [chat('Returning Peer', '41001', 24)]),
+      saveMuse('new-instagram.json', 'instagram', [chat('Returning Peer', 'fixture-handle', 24)]),
+      text, saveMuse('new-text.json', 'text-messages', [chat('Text Peer', null, 25)])] };
+  const withoutTuple = f.output('rosters-only');
+  importContactCSV({ ...current, output: withoutTuple });
+  assert.equal(importManifest(withoutTuple).reviewEdits.stale.length, 2);
+
+  const output = f.output('with-original-tuple');
+  const { options: historical } = contactImportArgs(['--reviewed-link-inputs', baseline], [], 'Invalid fixture arguments.');
+  importContactCSV({ ...historical, ...current, output });
+  const { reviewEdits } = importManifest(output);
+  assert.equal(reviewEdits.applied, 1);
+  assert.deepEqual(reviewEdits.stale.map(({ person, reason }: { person: string; reason: string }) => [person, reason]),
+    [[choices[1].person, 'missing-person']]);
+  const node = f.graph(output).nodes.find(node => node.sheetContactKey === contact && node.platforms.includes('messenger'));
+  assert.ok(node?.platforms.includes('instagram'));
+  assert.equal(node.lastActivity?.slice(0, 10), '2026-11-25');
+  assert.deepEqual(fs.readFileSync(journal), journalBytes);
+});
 
 test('replacing a Muse export preserves historical and stable choices, including cross-source Sheet bindings', t => {
   const f = fixture(t), contact = f.target('older'), rejectedContact = f.target('same-a');
