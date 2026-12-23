@@ -1856,7 +1856,11 @@ test('a pinned post-replay journal proves a historical scope without replaying i
   const currentJournal = f.save('post-replay-current-journal.json', { kind: 'heartbeat-edits', entries: {
     [draftKey(data.draftScope)]: JSON.stringify(choices)
   } });
-  const page = path.join(historical, 'preview', 'link-people.html');
+  const page = path.join(f.folder, 'post-replay-legacy-page.html');
+  const legacyRows = data.rows.map(row => ({ ...row, key: row.legacyKey ?? row.key }));
+  fs.writeFileSync(page, `<script id="link-people-data" type="application/json">${JSON.stringify({
+    ...data, rows: legacyRows
+  })}</script>`);
   const tuple = f.save('post-replay-tuple.json', [
     '--sheet', prior.sheetFile, '--gmail', prior.gmailFile, '--self-links', prior.selfLinksFile, '--time-zone', 'UTC',
     ...prior.nativeMetaFiles.flatMap(file => ['--native-meta', file]), '--muse', oldMuse,
@@ -1886,7 +1890,7 @@ test('a pinned post-replay journal proves a historical scope without replaying i
     ...(baseline.mailboxReviewRefs.size ? [[...baseline.mailboxReviewRefs].sort()] : []), hashJSON(priorEntries)]);
   const oldPage = path.join(f.folder, 'unprefixed-page.html');
   fs.writeFileSync(oldPage, `<script id="link-people-data" type="application/json">${JSON.stringify({
-    ...data, draftScope: legacyScope
+    ...data, rows: legacyRows, draftScope: legacyScope
   })}</script>`);
   const oldChoices = f.save('unprefixed-current-journal.json', { kind: 'heartbeat-edits', entries: {
     [draftKey(legacyScope)]: JSON.stringify(choices)
@@ -1900,9 +1904,56 @@ test('a pinned post-replay journal proves a historical scope without replaying i
   importContactCSV({ ...options, reviewedLinkInputsFiles: oldPinned.reviewedLinkInputsFiles,
     reviewEditsFile: oldChoices, output: oldOutput });
   assert.equal(importManifest(oldOutput).reviewEdits.applied, 1);
+  const returning = data.rows.find(row => row.label === 'Returning Peer');
+  const missing = data.rows.find(row => row.label === 'Missing Peer');
+  const both = f.save('post-replay-both.json', { ...f.muse, source: 'messenger',
+    records: [chat('Returning Peer', '41001', 25), chat('Missing Peer', '41002', 25)] });
+  for (const [name, oldKey] of [['absent', 'synthetic-archived-key'], ['drift', missing.legacyKey]] as const) {
+    const pageFile = path.join(f.folder, `${name}-roster-page.html`);
+    const rows = data.rows.map(row => ({ ...row, key: row === returning ? oldKey :
+      row === missing ? 'synthetic-other-key' : row.legacyKey ?? row.key }));
+    fs.writeFileSync(pageFile, `<script id="link-people-data" type="application/json">${JSON.stringify({
+      ...data, rows, draftScope: legacyScope
+    })}</script>`);
+    const args = [...oldTupleArgs];
+    args[args.indexOf('--historical-review-page') + 1] = pageFile;
+    args[args.indexOf('--historical-review-page-sha256') + 1] = hash(fs.readFileSync(pageFile));
+    const pageTuple = f.save(`${name}-roster-tuple.json`, args);
+    const pageJournal = f.save(`${name}-roster-journal.json`, { kind: 'heartbeat-edits', entries: {
+      [draftKey(legacyScope)]: JSON.stringify([{ person: oldKey, contact, kind: 'confirmed' }])
+    } });
+    const pageOutput = f.output(`${name}-roster-recovered`);
+    importContactCSV({ ...options, museFiles: [both], reviewedLinkInputsFiles: [pageTuple], reviewEditsFile: pageJournal, output: pageOutput });
+    assert.equal(importManifest(pageOutput).reviewEdits.applied, 1, name);
+    const linked = f.review(pageOutput).people.find(person =>
+      person.members.some(member => member.source === 'google-contacts' && member.sourceKey === contact));
+    assert.ok(linked?.members.some(member => 'participantName' in member && member.participantName === 'Returning Peer'), name);
+    assert.ok(!linked?.members.some(member => 'participantName' in member && member.participantName === 'Missing Peer'), name);
+  }
+  for (const name of ['missing', 'duplicate', 'no-identity'] as const) {
+    const pageFile = path.join(f.folder, `${name}-roster-page.html`);
+    const rows = legacyRows.filter(row => row.key !== returning.legacyKey);
+    if (name === 'duplicate') rows.push({ ...returning, key: returning.legacyKey }, { ...returning, key: returning.legacyKey });
+    if (name === 'no-identity') rows.push({ ...returning, key: returning.legacyKey, identity: { ...returning.identity, accounts: [] } });
+    fs.writeFileSync(pageFile, `<script id="link-people-data" type="application/json">${JSON.stringify({
+      ...data, rows, draftScope: legacyScope
+    })}</script>`);
+    const args = [...oldTupleArgs];
+    args[args.indexOf('--historical-review-page') + 1] = pageFile;
+    args[args.indexOf('--historical-review-page-sha256') + 1] = hash(fs.readFileSync(pageFile));
+    const pageTuple = f.save(`${name}-roster-tuple.json`, args);
+    const pageJournal = f.save(`${name}-roster-journal.json`, { kind: 'heartbeat-edits', entries: {
+      [draftKey(legacyScope)]: JSON.stringify([{ person: returning.legacyKey, contact, kind: 'confirmed' }])
+    } });
+    const pageOutput = f.output(`${name}-roster-held`);
+    importContactCSV({ ...options, reviewedLinkInputsFiles: [pageTuple], reviewEditsFile: pageJournal, output: pageOutput });
+    const result = importManifest(pageOutput).reviewEdits;
+    assert.equal(result.applied, 0, name);
+    assert.equal(result.stale[0].reason, 'missing-person', name);
+  }
   const mismatchPage = path.join(f.folder, 'mismatched-page.html');
   fs.writeFileSync(mismatchPage, `<script id="link-people-data" type="application/json">${JSON.stringify({
-    draftScope: 'a'.repeat(64)
+    draftScope: 'a'.repeat(64), rows: []
   })}</script>`);
   const mismatchArgs = [...oldTupleArgs];
   mismatchArgs[mismatchArgs.indexOf('--historical-review-page') + 1] = mismatchPage;

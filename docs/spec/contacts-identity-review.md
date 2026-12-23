@@ -70,7 +70,9 @@ lowercase SHA-256 of its bytes. All four flags belong inside the tuple, not the
 current build recipe. The copy must not be the current journal. The page's
 recorded scope must match exactly one of the two historical scope formats.
 A missing, changed, or mismatched proof stops the build. Its contents determine
-only the historical scope; its choices are not replayed into the current build.
+the historical scope and the original page's unique row-to-account identities;
+its choices are not replayed into the current build. Missing, ambiguous or
+unreadable row identities are not inferred from a rebuilt historical roster.
 
 Keep using `--reviewed-muse` in
 the current build where an old Messenger or Instagram slot needs to be matched
