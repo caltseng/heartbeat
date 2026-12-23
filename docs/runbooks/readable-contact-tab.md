@@ -62,8 +62,11 @@ requires the saved-input config through the switch, too.
    request. It keeps the legacy tab as the dated backup.
    The unchanged active title keeps contact and review bindings stable. The
    shared snapshot is replaced separately, after verified Sheet readback.
-   If a concurrent Sheet edit or sort invalidates verification, stop and use
-   a fresh trial and pair that include the change; don't overwrite it.
+   If a concurrent Sheet edit or sort invalidates verification before the
+   title swap, stop and use a fresh trial and pair that include the change.
+   If verification fails after the swap, keep writers paused, preserve both
+   tabs, and reconcile locally using the private intent and stable IDs before
+   resuming. Don't overwrite the change or start another trial after the swap.
 4. Keep consumers paused until both titles and the shared snapshot are
    confirmed and the rebuild succeeds with the same config and inputs. Run
    the rebuild and the reopened helper from the approved candidate checkout;
