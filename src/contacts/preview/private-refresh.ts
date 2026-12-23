@@ -19,6 +19,7 @@ import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRe
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
 import { captureMuseExports, capturedMuseFiles, museExportFiles } from './muse-refresh.ts';
 import { committedNativeRun, readNativeRequest, savedNativeRuns } from './committed-native.ts';
+import { readHistoricalPage } from './review-edits.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
 const CHECKPOINT = 'private-refresh-step.json';
@@ -65,17 +66,31 @@ const outsideStanding: (condition: unknown, reason: string) => asserts condition
   `This run is outside standing approval (${reason}); it needs exact owner approval in an owner-operated terminal.`,
   'refresh_standing_scope');
 
-// Saved inputs must be existing local JSON files within the recorded file and byte bounds.
-export function standingSavedFiles(files: readonly string[]) {
-  const unique = [...new Set(files)];
+// Saved inputs must be existing local JSON files within the recorded file and byte bounds. Archived Review links pages pinned
+// by digest in a parsed reviewed-link tuple are earlier gate evidence, not imported exports; they count toward the same bounds.
+export function standingSavedFiles(files: readonly string[], pages: readonly { file: string; digest: string }[] = []) {
+  const unique = [...new Set(files)], pageFiles = [...new Set(pages.map(page => page.file))];
+  outsideStanding(pageFiles.every(file => !unique.includes(file)), 'a historical review page is also used as another input');
   let bytes = 0;
   for (const file of unique) {
     const stat = fs.existsSync(file) ? fs.lstatSync(file) : undefined;
     outsideStanding(stat?.isFile() && /\.jsonl?$/i.test(file), 'a saved input is not an existing JSON file');
     bytes += stat.size;
   }
-  outsideStanding(unique.length <= STANDING_BOUNDS.savedFiles && bytes <= STANDING_BOUNDS.savedBytes,
-    'saved inputs exceed 256 JSON files or 256 MB');
+  for (const file of pageFiles) {
+    const stat = fs.existsSync(file) ? fs.lstatSync(file) : undefined;
+    outsideStanding(stat?.isFile() && /\.html?$/i.test(file) &&
+      pages.every(page => page.file !== file || fileHash(file) === page.digest),
+    'a historical review page is not an existing HTML file matching its pinned digest');
+    try {
+      readHistoricalPage(pages.find(page => page.file === file)!);
+    } catch {
+      outsideStanding(false, 'a historical review page is not a valid archived Review links page');
+    }
+    bytes += stat.size;
+  }
+  outsideStanding(unique.length + pageFiles.length <= STANDING_BOUNDS.savedFiles && bytes <= STANDING_BOUNDS.savedBytes,
+    'saved inputs exceed 256 files or 256 MB');
 }
 
 function standingSheet(tables: ReturnType<typeof readSheetRefreshRequest>['tables'], budget: { maxCalls: number; maxBytes: number }) {
@@ -200,10 +215,11 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
     'An approved config, source request or baseline changed.', 'refresh_input_changed');
   verifyApproval();
   const standing = authority === 'standing';
-  const standingSaved = (muse: readonly string[]) => standingSavedFiles([...config.inputs.filter(file =>
+  const standingSaved = (muse: readonly string[]) => standingSavedFiles([...config.nonPageInputs.filter(file =>
     file !== path.resolve(configFile) && file !== config.sheetRequest), ...(sheetInput ? [sheetInput.request.sheetFile] : []),
   ...(config.recipe.reviewEditsFile && fs.existsSync(config.recipe.reviewEditsFile) ? [config.recipe.reviewEditsFile] : []),
-  ...(savedNative?.files ?? []), ...muse]);
+  ...(savedNative?.files ?? []), ...muse], config.recipe.reviewedLinkInputs.flatMap(({ historicalPage }) =>
+    historicalPage ? [historicalPage] : []));
   if (standing) {
     outsideStanding(mode === 'refresh', 'rollback keeps its exact owner approval');
     outsideStanding(!native && !config.groupMeParts.length, 'a protected extraction from raw archives');

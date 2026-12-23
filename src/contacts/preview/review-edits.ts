@@ -435,5 +435,5 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     reviewEdits: { report: reviewEdits, entries: read.entries, chart: read.chart, merged, inputPeopleLinks } };
 }
 
-export { businessCheck, classify, loadWithReviewEdits, readReviewEdits, resolveChoices };
+export { businessCheck, classify, loadWithReviewEdits, readHistoricalPage, readReviewEdits, resolveChoices };
 export type { ReviewEditsReport };

@@ -66,6 +66,12 @@ function resolveConfig(value: RawConfig, file: string, digest: string, readHisto
   if (gmailFiles.length) buildOptions.gmailFile = gmailFiles;
   const reviewedLinkInputs = readHistoricalInputs ? readReviewedLinkInputs(reviewedLinkInputsFiles) : [];
   const reviewedLinkFiles = reviewedLinkInputs.flatMap(({ manifest: [file], dependencies }) => [file, ...dependencies]);
+  // The same files minus one occurrence per parsed historical page, so a page reused in any other role still appears.
+  const pagelessLinkFiles = reviewedLinkInputs.flatMap(({ manifest: [file], dependencies, historicalPage }) => {
+    const others = [...dependencies];
+    if (historicalPage) others.splice(others.indexOf(historicalPage.file), 1);
+    return [file, ...others];
+  });
   const pathInputs = args.flatMap((file, index) => {
     const flag = args[index - 1];
     if (index % 2 === 0 || literalFlags.has(flag) || flag === '--gmail' || flag === '--reviewed-link-inputs') return [];
@@ -73,8 +79,8 @@ function resolveConfig(value: RawConfig, file: string, digest: string, readHisto
       .map(name => path.join(file, name)).filter(manifest => fs.existsSync(manifest)) : [file];
     return [{ flag, files }];
   });
-  const buildFiles = (omit: string) => pathInputs.flatMap(({ flag, files }) => flag === omit ? [] : files)
-    .concat(gmailFiles, reviewedLinkFiles);
+  const buildFiles = (omit: string, linkFiles = reviewedLinkFiles) => pathInputs.flatMap(({ flag, files }) => flag === omit ? [] : files)
+    .concat(gmailFiles, linkFiles);
   const sheetRequest = optionalPath(value.sources.sheetRequest, 'Sheet request');
   const nativeMetaRequest = optionalPath(value.sources.nativeMetaRequest, 'Protected native request');
   const museDirectory = optionalPath(value.sources.museDirectory, 'Synced Muse export folder');
@@ -103,13 +109,16 @@ function resolveConfig(value: RawConfig, file: string, digest: string, readHisto
   requireValue(!nativeMetaOutputs || nativeMetaRuns.length > 0, 'Selected protected outputs need sources.nativeMetaRuns.');
   const targets = resolvePaths(value.publishTargets, 'Publish targets');
   const runDirectory = resolve(value.runDirectory, 'Run directory');
+  const inputs = (linkFiles: string[]) => [...new Set([path.resolve(file), ...buildFiles('--review-edits', linkFiles), ...manualRuns,
+    ...groupMeParts, ...nativeMetaRuns, ...(sheetRequest ? [sheetRequest] : []), ...(nativeMetaRequest ? [nativeMetaRequest] : [])])];
   return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, nativeMetaRuns, nativeMetaOutputs,
     museDirectory,
     recipe, targets, previousCoverageFile: flags.get('--previous-coverage'),
     // The pair supplies the Sheet but pins the mutable edit store. Ordinary refreshes read the store fresh.
     savedBuildFiles: buildFiles('--sheet'),
-    inputs: [...new Set([path.resolve(file), ...buildFiles('--review-edits'), ...manualRuns, ...groupMeParts, ...nativeMetaRuns,
-      ...(sheetRequest ? [sheetRequest] : []), ...(nativeMetaRequest ? [nativeMetaRequest] : [])])] };
+    inputs: inputs(reviewedLinkFiles),
+    // Standing approval bounds pinned historical pages separately from saved exports.
+    nonPageInputs: inputs(pagelessLinkFiles) };
 }
 
 function readConfigInput(file: string) {
