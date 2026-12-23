@@ -25,6 +25,7 @@ import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMerg
 import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
 import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
+import { reportNotice, stderrClass, type Notice } from './readable-migration-grid.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
@@ -76,11 +77,14 @@ function hasDefaultBasis(change: Change, tags: string[], beforeWrite = false): b
 
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
-function executeGwscli(executable: string, args: string[], limits: { timeoutMs: number; maxBytes: number }): Buffer {
+// Reads and help probes only; a clean exit may carry a token-refresh notice, reported by class alone.
+export function executeGwscli(executable: string, args: string[], limits: { timeoutMs: number; maxBytes: number },
+  notice: Notice = reportNotice): Buffer {
   const result = spawnSync(executable, args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     timeout: limits.timeoutMs, maxBuffer: limits.maxBytes, env: cliEnv() });
-  requireValue(!result.error && result.status === 0 && result.signal === null && result.stderr.length === 0,
-    'Official gwscli call failed or reported a prompt or warning.', 'gwscli_failed');
+  requireValue(!result.error && result.status === 0 && result.signal === null,
+    'Official gwscli call failed.', 'gwscli_failed');
+  if (result.stderr.length > 0) notice(stderrClass(result.stderr.toString()));
   return result.stdout;
 }
 

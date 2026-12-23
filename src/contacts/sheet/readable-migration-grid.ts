@@ -15,30 +15,39 @@ export function columnName(index: number) {
 interface Tab { id: number; title: string; width: number; height: number }
 export interface Grid extends Tab { values: unknown[][] }
 export type Execute = (args: string[]) => Buffer;
-// Only a failure class is reported, never gwscli output, so the operator can act without exposing Sheet contents.
+// Only a class is reported, never gwscli output, so the operator can act without exposing Sheet contents.
+export function stderrClass(stderr: string): 'auth' | 'access' | 'other' {
+  if (/sign.?in|log.?in|auth|credential|token|unauthenti|\b401\b/i.test(stderr)) return 'auth';
+  return /permission|forbidden|\b403\b|not found|\b404\b/i.test(stderr) ? 'access' : 'other';
+}
+export type Notice = (kind: ReturnType<typeof stderrClass>) => void;
+export const reportNotice: Notice = kind =>
+  void process.stderr.write(`gwscli printed a notice (${kind}) on a successful read; its output is not shown.\n`);
+
 function readFailure(result: ReturnType<typeof spawnSync>): [string, string] {
-  const error = (result.error as NodeJS.ErrnoException | undefined)?.code, stderr = String(result.stderr ?? '');
+  const error = (result.error as NodeJS.ErrnoException | undefined)?.code, kind = stderrClass(String(result.stderr ?? ''));
   if (error === 'ENOENT' || error === 'EACCES') return ['gwscli did not start; check the request gwscli path.', 'gwscli_not_launched'];
   if (error === 'ENOBUFS') return ['The Sheet read exceeded the migration size limit.', 'sheet_range_full'];
   if (error === 'ETIMEDOUT' || !error && result.signal) return ['The Sheet read timed out.', 'sheet_read_timeout'];
-  if (/sign.?in|log.?in|auth|credential|token|unauthenti|\b401\b/i.test(stderr)) {
-    return ['gwscli is not signed in for this Sheet. Sign in locally, then retry the read.', 'gwscli_not_signed_in'];
-  }
-  if (/permission|forbidden|\b403\b|not found|\b404\b/i.test(stderr)) {
-    return ['gwscli cannot open this spreadsheet. Check its ID and account access.', 'sheet_access_denied'];
-  }
-  if (result.status === 0) return ['gwscli reported a prompt or warning on a read; inspect locally.', 'sheet_read_warning'];
+  if (kind === 'auth') return ['gwscli is not signed in for this Sheet. Sign in locally, then retry the read.', 'gwscli_not_signed_in'];
+  if (kind === 'access') return ['gwscli cannot open this spreadsheet. Check its ID and account access.', 'sheet_access_denied'];
   return [`Sheet read failed (gwscli exit ${result.status ?? 'unknown'}). Inspect gwscli locally.`, 'sheet_read_failed'];
 }
 
-export function executeMigrationCli(executable: string, args: string[]): Buffer {
+export function executeMigrationCli(executable: string, args: string[], notice: Notice = reportNotice): Buffer {
   const result = spawnSync(executable, args, { shell: false, windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000, maxBuffer: MAX_SHEET_BYTES,
     env: { ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' } });
-  if (!result.error && result.status === 0 && result.signal === null && result.stderr.length === 0) return result.stdout;
+  const write = args[1] === 'update_spreadsheet';
+  const exited = !result.error && result.status === 0 && result.signal === null;
+  // A read that exits cleanly may still print a token-refresh notice; its JSON is validated by the caller.
+  if (exited && (!write || result.stderr.length === 0)) {
+    if (result.stderr.length > 0) notice(stderrClass(result.stderr.toString()));
+    return result.stdout;
+  }
   // A write that may have reached the Sheet stays unconfirmed whatever the cause.
-  const write = args[1] === 'update_spreadsheet' && (result.error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT';
-  const [message, code] = write ? ['Unconfirmed Sheet write. Inspect locally; do not retry the mutation.', 'write_unconfirmed'] :
+  const sent = write && (result.error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT';
+  const [message, code] = sent ? ['Unconfirmed Sheet write. Inspect locally; do not retry the mutation.', 'write_unconfirmed'] :
     readFailure(result);
   requireValue(false, message, code);
 }

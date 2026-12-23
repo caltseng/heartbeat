@@ -507,7 +507,7 @@ test('actual refresh CLI sanitizes transport failures and never performs auth/se
   assert.deepEqual(native.mock.calls[0].arguments[1], ['sheets', 'get_spreadsheet', '--schema']);
 });
 
-test('actual refresh CLI uses budgeted native calls, publishes partial output and rejects warning-shaped success', async t => {
+test('actual refresh CLI uses budgeted native calls, publishes partial output and shows only the class of a read notice', async t => {
   const f = fixture(t);
   let warning = false;
   const native = t.mock.method(childProcess, 'spawnSync', (command: string, args: string[], options) => {
@@ -525,10 +525,10 @@ test('actual refresh CLI uses budgeted native calls, publishes partial output an
   assert.ok(fs.existsSync(path.join(output, 'refresh', 'bundle', 'build', 'preview', 'dashboard.html')));
   assert.equal(native.mock.callCount(), 3);
   warning = true;
-  const failedOutput = f.output('warning'), failed = await run(failedOutput);
-  assert.equal(failed.status, 1);
-  assert.match(failed.stderr, /sheet_read_warning/);
-  assert.doesNotMatch(failed.stdout + failed.stderr, /private authentication prompt/);
-  assert.equal(fs.existsSync(path.join(failedOutput, 'refresh', 'bundle')), false);
-  assert.equal(native.mock.callCount(), 4, 'warning stops the run before cell reads');
+  const noticeOutput = f.output('warning'), noticed = await run(noticeOutput);
+  assert.equal(noticed.status, 2, noticed.stderr);
+  assert.match(noticed.stderr, /gwscli printed a notice \(auth\) on a successful read/);
+  assert.doesNotMatch(noticed.stdout + noticed.stderr, /private authentication prompt/);
+  assert.ok(fs.existsSync(path.join(noticeOutput, 'refresh', 'bundle', 'build', 'preview', 'dashboard.html')));
+  assert.equal(native.mock.callCount(), 6);
 });
