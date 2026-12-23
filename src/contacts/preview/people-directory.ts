@@ -64,10 +64,12 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     });
     const household = households.length ? `${households.length === 1 ? 'Household' : 'Households'}: ${households.join(' · ')}` : '';
     const explicit = contact.sheet?.friendshipTags ?? [];
-    const tags = resolveTags?.(explicit).effective ?? explicit;
+    const resolvedTags = resolveTags?.(explicit);
+    const tags = resolvedTags?.effective ?? explicit;
+    const inherited = new Map(resolvedTags?.inherited.map(({ tag, via }) => [friendshipTagKey(tag), via]));
     return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, group, lastDay, shared, sharedDetail, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
-      photo: photoFor?.(contact.sourceKey), tags,
+      photo: photoFor?.(contact.sourceKey), tags, inherited,
       methods: contact.addresses.map(address => address.value).join(' · ') || 'No saved phone or email' };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
     (b.lastDay ?? '').localeCompare(a.lastDay ?? '') ||
@@ -94,7 +96,11 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
 <button type="button" class="ui-row contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
 <span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}" data-person-portrait="${escape(row.contact.sourceKey)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
 <span class="contact-copy"><span class="contact-name" title="${escape(row.name)}"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}</span><small class="contact-methods" title="${escape(row.methods)}">${escape(row.methods)}</small></span>
-<span class="contact-chips">${row.tags.map(tag => `<span class="ui-chip" data-contact-tag="${escape(tag)}" title="${escape(tag)}"><span>${escape(tag)}</span></span>`).join('')}${row.household ? `<span title="${escape(row.household)}" class="contact-household">${escape(row.household)}</span>` : ''}</span>
+<span class="contact-chips">${row.tags.map(tag => {
+    const via = row.inherited.get(friendshipTagKey(tag));
+    const description = via ? `Included via ${via.join(', ')}` : '';
+    return `<span class="ui-chip${via ? ' inherited' : ''}" data-contact-tag="${escape(tag)}" title="${escape(description || tag)}"><span>${escape(tag)}</span>${via ? `<span class="ui-sr"> (${escape(description)})</span>` : ''}</span>`;
+  }).join('')}${row.household ? `<span title="${escape(row.household)}" class="contact-household">${escape(row.household)}</span>` : ''}</span>
 <span class="contact-meta"><small class="contact-sources" title="${escape(row.sources.join(' · '))}">${row.sources.map(label => `<span data-contact-source="${escape(label)}"${label === directory ? ' data-directory' : ''}>${escape(label)}</span>`).join('')}</small>
 <small class="contact-last">${lastContact(row)}</small></span>
 </button></li>`;
@@ -193,6 +199,7 @@ const PEOPLE_STYLE = `.people-workspace{overflow-wrap:anywhere}.panel.people-dir
 .people-toolbar input,.people-toolbar select,.people-filters select{min-height:40px;padding:0 var(--space-3)}
 .people-search input{padding-left:38px}.people-select select{width:auto;max-width:220px;padding-right:var(--space-2)}
 #contact-count{margin:0 0 0 auto;white-space:nowrap}
+.contact-chips .ui-chip.inherited{border-style:dashed;color:var(--muted);background:var(--sunken)}
 .people-directory.has-group-dates{--people-last-column:minmax(112px,2fr)}
 .people-columns,.contact-select{display:grid;grid-template-columns:36px minmax(0,1.35fr) minmax(0,1.5fr) minmax(0,1fr) var(--people-last-column,112px);
 column-gap:var(--space-3);align-items:center}

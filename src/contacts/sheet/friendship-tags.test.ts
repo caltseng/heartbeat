@@ -4061,11 +4061,16 @@ const select=(doc,id,value)=>{
  const names=()=>[...people.querySelectorAll('[data-contact]:not([hidden])')].map(row=>row.dataset.name).sort().join();
  const count=()=>people.getElementById('contact-count').textContent;
  const parent=select(people,'contact-tag','Region A')&&names()===both&&count()==='2 contacts shown';
+ const inheritedChips=[...people.querySelectorAll('[data-contact-tag="Region A"]')];
+ const distinctChips=inheritedChips.length===2&&inheritedChips.filter(chip=>chip.classList.contains('inherited')&&
+   chip.title==='Included via Community A').length===1;
  const transitive=select(people,'contact-tag','Area X')&&names()===both&&count()==='2 contacts shown';
  const child=select(people,'contact-tag','Community A')&&names()==='Ada Fixture'&&count()==='1 contact shown';
  const reach=await load('reach-out'),reachCount=()=>reach.getElementById('reach-out-tag-count').textContent;
  const reachAncestors=['region a','area x'].every(tag=>select(reach,'reach-out-tag-filter',tag)&&reachCount()==='2 people match');
  const reachChild=select(reach,'reach-out-tag-filter','community a')&&reachCount()==='1 person matches';
+ const compactReach=reach.querySelector('.reach-out-item')?.textContent.includes('Ada Fixture')&&
+   !reach.querySelector('.reach-out-vacancy:not([hidden]),.reach-out-exiting');
  const graph=await load('connections');
  graph.getElementById('older-filter').click();
  const graphCount=()=>graph.getElementById('connection-count').textContent;
@@ -4076,7 +4081,16 @@ const select=(doc,id,value)=>{
  };
  const graphAncestors=['region a','area x'].every(tag=>graphMatches(tag,2));
  const graphChild=graphMatches('community a',1);
- finishBrowserCheck({parent,transitive,child,reachAncestors,reachChild,graphAncestors,graphChild});
+ graphMatches('region a',2);
+ const ada=[...graph.querySelectorAll('[data-network-node]')].find(node=>node.dataset.networkNode===${JSON.stringify(options.snapshot.contacts[0].id)});
+ ada.dispatchEvent(new graph.defaultView.MouseEvent('click',{bubbles:true}));
+ graph.getElementById('connection-edit-tags').click();
+ const choice=graph.querySelector('#connection-tag-editor [data-tag-key="community a"]');
+ if(choice?.getAttribute('aria-pressed')!=='true')throw Error('Missing selected child on Ada');
+ choice.click();
+ await Promise.resolve();
+ const graphUpdated=graphCount().startsWith('1 of ');
+ finishBrowserCheck({parent,transitive,child,distinctChips,reachAncestors,reachChild,compactReach,graphAncestors,graphChild,graphUpdated});
 })();
 `);
 });

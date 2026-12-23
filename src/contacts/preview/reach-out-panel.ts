@@ -762,7 +762,12 @@ const open=event.target.closest('.reach-out-menu[open]');
 if(event.key==='Escape'&&open){
 event.stopPropagation();open.open=false;open.querySelector('summary').focus();}});
 showMore?.addEventListener('click',()=>render({reveal:true}));
-tagFilter?.addEventListener('change',()=>render());
+tagFilter?.addEventListener('change',()=>{
+listAnimation?.cancel();
+for(const ghost of panel.querySelectorAll('.reach-out-exiting'))ghost.remove();
+list.replaceChildren();groups.length=0;gridInitialized=false;expandedLimit=pageSize;
+render();
+});
 if(window.ResizeObserver){
 let width=list.clientWidth;
 new ResizeObserver(()=>{

@@ -516,6 +516,9 @@ window.addEventListener('storage',e=>{if(e.key===groupTagChart.scope||e.key===nu
 window.addEventListener('pageshow',e=>{if(e.persisted)paint();});}
 const checks=[...document.querySelectorAll('[data-platform-filter]')],search=document.getElementById('connection-search'),showBiz=document.getElementById('business-filter');
 const tagFilter=document.getElementById('graph-tag-filter');
+let tagMatches=new Set(),tagRefreshQueued=false;
+const matchingTagNodes=tag=>new Set([...byId.values()].filter(n=>
+  window.heartbeatConnectionMatchesTag?.(n.sheetContactKey,n.combined?null:n.id,tag)).map(n=>n.id));
 if(tagFilter){
 const choices=window.heartbeatConnectionTagChoices?.()??[];
 for(const [key,label] of choices)tagFilter.add(new Option(label,key));
@@ -609,7 +612,17 @@ dot.setAttribute('aria-hidden','true');mark.append(dot);
 for(const mark of host.querySelectorAll('button[data-network-member]')){
 mark.classList.toggle('connection-member-tagged',Boolean(isTagged(byId.get(mark.dataset.networkMember))));
 }}
-window.heartbeatPaintChartTags=paintChartTags;
+window.heartbeatPaintChartTags=()=>{
+paintChartTags();
+if(!tagFilter?.value||tagRefreshQueued)return;
+tagRefreshQueued=true;
+queueMicrotask(()=>{
+tagRefreshQueued=false;
+if(!tagFilter.value)return;
+const next=matchingTagNodes(tagFilter.value);
+if(next.size!==tagMatches.size||[...next].some(id=>!tagMatches.has(id)))filter();
+});
+};
 function updateGroupPortraitScale(){
 const portrait=host.querySelector('[data-group-portrait]');
 // At small screen sizes the group initials read better than several tiny tiles.
@@ -663,7 +676,8 @@ const focused=document.activeElement,wasInDetail=detail.contains(focused);
 const visible=[],rosters=new Map(),memberMatches=[],searchable=new Map(),sourceCounts=new Map();
 focusGroups=new Map();
 const matchesName=n=>n.label.toLocaleLowerCase().includes(term);
-const tag=tagFilter?.value,hasTag=n=>window.heartbeatConnectionMatchesTag?.(n.sheetContactKey,n.combined?null:n.id,tag);
+const tag=tagFilter?.value,hasTag=n=>tagMatches.has(n.id);
+if(tag)tagMatches=matchingTagNodes(tag);
 for(const n of byId.values()){const gone=absorbed.has(n.id);
 const chat=n.groupChat?chats.get(n.groupChat):null,members=chat?groupMembers(chat):[];
 const matchingMembers=chat&&term?members.filter(matchesName):[];
