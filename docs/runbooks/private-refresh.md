@@ -1,8 +1,8 @@
 # Private dashboard refresh
 
 On owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`), use official
-`gwscli` for Sheet reads. Routine runs need no owner prompt
-([standing approval](../privacy.md#standing-owner-approval-for-routine-bounded-runs)).
+`gwscli` for Sheet reads. [Standing-approval](../privacy.md#standing-owner-approval-for-routine-bounded-runs)
+runs need no owner prompt; agents type the refresh phrase.
 [Preserve originals and digests](../privacy.md).
 
 ### Restore Graphiti without the npm registry
@@ -103,7 +103,7 @@ npm run contacts:refresh -- --config "<private refresh.json>"
 ```
 
 Conversion never overwrites. Review `--output`, `--native-meta` and legacy
-Sheet directory/baseline replacements before typing the displayed approval phrase.
+Sheet directory/baseline replacements before typing the displayed phrase.
 
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and

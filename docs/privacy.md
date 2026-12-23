@@ -10,21 +10,20 @@ Agent-app artifact stores cover app-managed artifacts/uploads/attachments
 The [contacts-retrieve skill](spec/contacts-manual-retrieval.md) permits bounded,
 user-invoked acquisition outside older synthetic-only guidance. Each run needs
 owner approval for exact source/account, metadata fields, interval/as-of, finite
-budget, processing route and private output, or the
+budget, processing route and private output, or
 [standing approval](#standing-owner-approval-for-routine-bounded-runs). Use normal sign-in; never
 extract/paste credentials. Keep missing capabilities/auth explicit. No new
 connector, backend, bridge, retention service, background sync or scheduler.
 
-**Owner revision, 2026-11-26 (Pacific), manual retrieval only:** encryption,
-ACL and share/sync/backup audits aren't required; retention is owner-defined;
-approved Muse metadata processing isn't categorically barred. These decisions
+**Owner revision, 2026-11-26 (Pacific), manual retrieval only:** the storage
+and retention rows below apply; approved Muse metadata processing isn't categorically barred. These decisions
 prove no access. Provider TLS and client credential handling still apply.
 
 | Manual boundary | Current requirement |
 | --- | --- |
 | Storage | Use a private directory outside Git. Encryption and ACL/share/sync/backup audits aren't required; valid paths, fresh output and no-clobber checks are. |
 | Retention | Owner-defined; the owner may delete inputs and outputs. No 12-month cap, deletion questionnaire or automated service; synthetic retention commands are unchanged. |
-| Processing | Selective source APIs or specifically approved Muse cloud/AI processing are allowed. Each run's approval names processor, source/account, output fields, interval and finite budget. Sign-in alone or approval of unrelated processors isn't enough. Content access needs the bounded exception below. |
+| Processing | Selective source APIs or specifically approved Muse cloud/AI processing are allowed. Approval names processor, source/account, output fields, interval and finite budget. Sign-in alone or approval of unrelated processors isn't enough. Content access needs the bounded exception below. |
 | Content and secrets | Metadata-only by default; omit excluded content before retrieval. JSON output or post-retrieval stripping isn't permission. Content access needs separate per-run approval. Never request, display, log or commit secrets; use normal client sign-in, not credential extraction. |
 | Publication and authority | Keep records/config out of Git, PRs, CI, agent-app stores, replies and public logs; report counts, not private data. Explicit inline JSON/copy-and-save requests already cover necessary selected-metadata transfer through tool history. Processing is limited to disclosed inputs/outputs; no publication, source writes, sending, schedules, implicit setup or unrelated access. |
 
@@ -65,7 +64,7 @@ Muse may read conversations to answer. Save only approved chat names, kind,
 group membership, participant names/numbers and dates, never bodies or attachments.
 
 These routes end at private handoff and grant no import authority.
-The WhatsApp preview accepts only separately approved saved day batches or Muse
+The WhatsApp preview accepts only saved day batches or Muse
 metadata, not TXT or media. Tests and review remain synthetic.
 
 ### Approved local contacts and dashboard design
@@ -79,7 +78,7 @@ inferred-day precision. No hosting, source writes, schedules, implicit setup or
 broader processing.
 
 The [offline preview](spec/contacts-preview.md) uses local files; the
-[refresh runbook](runbooks/private-refresh.md) reads approved Sheet cells via
+[refresh runbook](runbooks/private-refresh.md) reads Sheet cells via
 `gwscli` under [standing approval](#standing-owner-approval-for-routine-bounded-runs). Keep operational records private. Link
 candidates only by owner-reviewed number or binding. The
 [Wrapped skill](spec/contacts-wrapped.md) reads only `wrapped-summary.json`,
@@ -137,22 +136,22 @@ activity inference, identity merge, sending or schedule.
 ## Standing owner approval for routine bounded runs
 
 On 2026-12-23 the owner said "Stop asking me for approvals and just do it" and
-directly approved these per-run bounds. Agents run them via existing routes
+directly approved these bounds. Agents run them via existing routes
 and accounts without prompts, retries included.
 
 | Run | Per-run bounds |
 | --- | --- |
 | Contact Sheet reads | Via `gwscli`: 8 calls, 5,000 rows, 500 columns, 10 MB. |
-| Gmail catch-up | [People-only metadata](spec/contacts-sources.md#official-gwscli-metadata-retrieval), last covered date to run date: 300 calls, 15 minutes; no bodies or attachments. |
-| Saved exports | Saved daily Muse and other exports: 256 JSON files, 256 MB; no setup, sync, pairing or sign-in. |
+| Gmail catch-up | [People-only metadata](spec/contacts-sources.md#official-gwscli-metadata-retrieval) only, last covered date through run date: 300 CLI calls, 15 minutes; no bodies or attachments. |
+| Saved exports | Daily Muse and other exports already saved on this machine: 256 JSON files, 256 MB; no new setup, sync, pairing or sign-in. |
 | Rebuild and publish | Rebuilds, trials, helper freeze/switch and local publication; gates unchanged. |
-| Sheet writes | Owner-directed `contacts:triage-sync` only. |
+| Sheet writes | Owner-directed `contacts:triage-sync` only; agents never initiate them. |
 
-Gates, per-run private receipts and no personal data in Git still apply; outputs
-stay in the local Heartbeat app-data folder; failed gates stop runs. New sources,
-accounts, pairing, auth scopes, content or attachments, sending, credentials,
-schedules, sharing personal data, exceeding a bound or hard-rule changes need
-fresh owner approval.
+Gates, per-run private receipts, local Heartbeat app-data outputs and no personal
+data in Git still apply; failed gates stop runs. New sources,
+accounts or access, pairing, auth scopes, content or attachments, sending,
+credentials, schedules, agent-initiated Sheet writes, sharing or upload of
+personal data, exceeding a bound or hard-rule changes need fresh approval.
 
 ## Recurring metadata retrieval
 
@@ -164,7 +163,7 @@ and fresh scope-specific owner authorization.
 
 Owner-approved on 2026-11-24 (Pacific), relayed by General Chat; not a Captain
 engineering default. **No particular account, tool, device,
-credential, export or real collection run is authorized here** beyond the [standing approval](#standing-owner-approval-for-routine-bounded-runs).
+credential, export or real collection run is authorized here** beyond [standing approval](#standing-owner-approval-for-routine-bounded-runs).
 Policy, first-source and each-run approvals are distinct gates; only the owner
 grants the latter two. Do not request secrets to satisfy a gate. The table governs existing
 adapters, converters, importers and downstream workflows; the manual exception

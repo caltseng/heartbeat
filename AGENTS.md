@@ -49,7 +49,8 @@
   retrieval is [not implemented](docs/privacy.md#recurring-metadata-retrieval).
 - Use the [private refresh runbook](docs/runbooks/private-refresh.md) for local
   dashboard refreshes and publication; routine ones run under the standing
-  approval, and the runbook grants no new source authority.
+  approval (the operating agent reviews the config and types the displayed
+  refresh phrase), and the runbook grants no new source authority.
 - Design, test and prioritize contact Sheet changes made through the Heartbeat
   dashboard and Sheet helper. Occasional human Sheet edits are an edge case:
   the importer and helper must tolerate them without breaking or silently
@@ -82,7 +83,7 @@
 - **Source evidence:** Before declaring a field absent, inspect raw saved records with format-tolerant checks; projections, manifests and summary flags can drop fields ([retrieval contract](docs/spec/contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout)).
 - **Optional fields:** Drop and count invalid optional or cosmetic fields (such as an invalid avatar URL); never abort the import for them ([GroupMe contract](docs/spec/contacts-sources.md#groupme-candidate)).
 - **Importer fixtures:** Mirror real export shapes with synthetic fixtures; importer PRs list those shapes, never real values ([collector guidance](docs/development.md#adding-a-collector)).
-- **Import fixes:** If a saved real export exists, the authorized adopter must pass critical-field coverage gate `32a3abf9` on it in a separately authorized run before merge. A new-source importer with no saved real export may merge after synthetic tests, required CI and independent review pass. Run the gate at the owner's next separately authorized refresh of that source; fix or revert the importer if it fails ([collector guidance](docs/development.md#adding-a-collector)).
+- **Import fixes:** If a saved real export exists, the authorized adopter must pass critical-field coverage gate `32a3abf9` on it in a [standing-approval](docs/privacy.md#standing-owner-approval-for-routine-bounded-runs) run before merge. A new-source importer with no saved real export may merge after synthetic tests, required CI and independent review pass. Run the gate at the next refresh of that source; fix or revert the importer if it fails ([collector guidance](docs/development.md#adding-a-collector)).
 - **Identity:** Across all sources, same name means same person unless there is a namesake, an explicit exception or conflicting evidence. Obvious name matches to one Sheet contact join automatically, listed under Joined automatically with Not the same; only unclear matches go to Review links ([cross-source identity spec](docs/spec/contacts-preview.md#people-across-chats-and-sources)).
 - After imports, every dashboard build runs the same identity pass across the Sheet and all saved sources. Compare label-free names, Sheet Name details and normalized contact methods, then surface unresolved duplicates without merging Sheet rows automatically.
 - **Aliases:** Treat `gmail.com` dot and plus-suffix variants as the same mailbox; a curated nickname or 3+ letter first-name prefix with the same last name, an extra middle name or initial, or a previous surname is an obvious match ([cross-source identity spec](docs/spec/contacts-preview.md#people-across-chats-and-sources)).
