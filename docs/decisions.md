@@ -39,6 +39,13 @@ implicitly.
 
 Use local paths. Never commit or upload private data to Git. Sync is optional.
 
+### Contact Sheet writes (2026-12-23)
+
+The Heartbeat dashboard and Sheet helper are the primary way the contact Sheet
+changes. The owner said: "You should more or less assume that humans are not
+going to edit the sheet. Let's treat that as an edge case, not a primary workflow".
+Keep tolerating occasional direct edits without making them a design priority.
+
 ### Per-item alternatives and revisit conditions
 
 - 010: assertion flags rejected as private-import authority; revisit only after reviewed source/run authority and enforceable controls.

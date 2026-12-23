@@ -51,15 +51,24 @@ requires the saved-input config through the switch, too.
    rather than omit those sources. Require a passing critical-field check
    (`32a3abf9`). Report only counts and revision IDs. Do not publish either
    offline build.
-3. Before cutover, pause the helper, scheduled or manual refresh, Drive sync of
-   the Muse export folder, and **all** manual edits or sorts. Generate a fresh trial and rerun the pair while
-   paused so every intervening edit is included. `cutover` rereads both tabs
+3. Before cutover, pause the Sheet helper and stop scheduled or manual refreshes.
+   The writer pause does not require the owner to stop editing or sorting the
+   Sheet. Separately, pause Drive sync of the Muse export folder to keep the
+   verified inputs stable. Generate a fresh trial and rerun the pair while
+   writers are paused so intervening edits are included. `cutover` rereads both tabs
    and the households, refuses any change since verification, checks the
    approved baseline and candidate, recomputes the saved-input digest, checks
    both consumer configs, and swaps the titles by stable Sheet ID in one
    request. It keeps the legacy tab as the dated backup.
    The unchanged active title keeps contact and review bindings stable. The
    shared snapshot is replaced separately, after verified Sheet readback.
+   `sheet_input_changed` can occur before or after the title swap. Keep
+   writers paused and check the private intent and the current titles by stable
+   Sheet ID; the error alone does not tell you whether the swap happened.
+   Only start a fresh trial and pair after confirming no swap was attempted.
+   If the swap landed and readback failed, or its outcome is uncertain,
+   preserve both tabs and reconcile locally. Don't overwrite a concurrent
+   edit or replay an uncertain write.
 4. Keep consumers paused until both titles and the shared snapshot are
    confirmed and the rebuild succeeds with the same config and inputs. Run
    the rebuild and the reopened helper from the approved candidate checkout;
@@ -74,7 +83,7 @@ npm run contacts:readable-pair -- "<baseline checkout>" "<baseline SHA>" "<PR he
 npm run contacts:readable-sheet -- cutover "<request.json>" "<trial directory>" --writers-paused
 ```
 
-To restore the legacy tab, pause writers again and run:
+To restore the legacy tab, pause the helper and refresh writers again and run:
 
 ```powershell
 npm run contacts:readable-sheet -- rollback "<request.json>" "<trial directory>" --writers-paused
@@ -82,8 +91,10 @@ npm run contacts:readable-sheet -- rollback "<request.json>" "<trial directory>"
 
 Rollback keeps the readable tab and later edits under the trial title, checks
 that the legacy backup is unchanged, and restores the shared snapshot from the
-legacy grid. Rebuild before restarting the helper; reconcile later readable
-edits by hand if they are still needed in the active tab. `pre-cutover.json`
+legacy grid. If rollback detects a changed backup, stop and reconcile locally
+without overwriting it. Rebuild before restarting the helper; review any later
+readable-tab changes still needed in the active tab and reapply them through
+Heartbeat where supported. `pre-cutover.json`
 retains the original local snapshot. No command deletes either tab.
 
 On an interrupted write, keep writers paused and inspect the private intent
