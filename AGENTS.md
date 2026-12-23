@@ -47,9 +47,14 @@
   retrieval is [not implemented](docs/privacy.md#recurring-metadata-retrieval).
 - Use the [private refresh runbook](docs/runbooks/private-refresh.md) for an
   approved local dashboard refresh; it grants no source or publish authority.
-- Keep both contact Sheet formats readable by the importer and writable by the
-  helper. The readable tab uses semicolon-separated aliases, one method or address
-  per line, comma-separated tags, a Christian checkbox and household names.
+- Design, test and prioritize contact Sheet changes made through the Heartbeat
+  dashboard and Sheet helper. Occasional human Sheet edits are an edge case:
+  the importer and helper must tolerate them without breaking or silently
+  dropping them. Don't add features, prompts or complexity primarily for hand
+  editing. Keep both contact Sheet formats readable by the importer and writable
+  by the helper. Keep the readable tab readable: use semicolon-separated aliases,
+  one method or address per line, comma-separated tags, a Christian checkbox
+  and household names.
   Keep stable IDs, provenance, merges and retained details in collapsed columns.
   Follow the [trial, cutover and rollback runbook](docs/runbooks/readable-contact-tab.md)
   before replacing a live tab.

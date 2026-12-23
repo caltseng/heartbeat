@@ -331,7 +331,8 @@ If `christian_status` is missing, adding it needs separate browser approval
 for the fresh grid and batch. Writes log prior values to
 `triage-sync-receipts.jsonl`.
 
-Drafts exclude businesses. Don't sort during sync. Before **Retry
+Drafts exclude businesses. Dashboard saves through the helper are the normal
+write path; direct Sheet edits or sorts are edge cases. Before **Retry
 Sheet sync**, check unverified writes against receipts.
 Conflicts offer **Keep my draft** or **Use Sheet value**.
 Private config:

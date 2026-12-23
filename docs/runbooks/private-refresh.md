@@ -86,6 +86,12 @@ Keep earlier inputs; add `--gmail "<folder>\gmail-takeout-metadata.json"` to
 
 ## 2. Run or resume
 
+The dashboard and Sheet helper are the usual way to change contacts. When a
+[readable-tab cutover or rollback](readable-contact-tab.md) calls for a writer
+pause, pause the helper and scheduled or manual refreshes, not the owner's
+Sheet edits or sorts. If the migration's existing checks detect a concurrent
+Sheet change, stop and follow that runbook without overwriting the change.
+
 See [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
 Paths are config-relative; requests retain their path rules.
 Precreate separate, non-nested run, native output and target directories.

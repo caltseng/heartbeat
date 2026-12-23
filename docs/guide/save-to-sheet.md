@@ -1,6 +1,7 @@
 # Save changes to your Sheet
 
-The **Sheet helper** starts at Windows sign-in. See **Sources → Where changes
+Make contact changes in the Heartbeat dashboard. The **Sheet helper** saves
+them to the Sheet and starts at Windows sign-in. See **Sources → Where changes
 are saved**.
 
 ## Set it up once
@@ -43,11 +44,13 @@ It restarts on failure. Find `sheet-helper.log` in
 - After interrupted household saves, **Check status** and review the Sheet.
   **Acknowledge** only dismisses the warning. Review existing households before
   choosing **Apply draft**.
-- Businesses aren't written. Don't edit or sort while saving.
+- Businesses aren't written. If Heartbeat detects a conflicting Sheet change,
+  choose **Keep my draft** or **Use Sheet value** after reviewing both.
 
-## Edit contacts in the Sheet
+## If you need to edit the Sheet directly
 
-On the readable tab, type the person's name in **Name** and separate nicknames
+Direct edits are supported as an exception. On the readable tab, type the
+person's name in **Name** and separate nicknames
 or previous names in **Also known as** with `;`. Use `\;` for a literal semicolon.
 Put one phone, email or postal address per line. A phone or email can end with
 a label in parentheses, such as ` (Mobile)`. Separate tags with commas; use
