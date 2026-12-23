@@ -124,8 +124,8 @@ remove only confirmed crash scratch and stale locks. Changed inputs/code require
 a fresh run. Fix the named source and field; `--exclude-critical-field source:field`
 requires an explicit owner exclusion. Keep recoveries.
 
-For [Sheet cutover or rollback](readable-contact-tab.md), pause helper and
-refresh writers only; reconcile detected Sheet conflicts without overwriting edits.
+Follow the [Sheet cutover and rollback runbook](readable-contact-tab.md) for
+pauses and conflict recovery. Never overwrite concurrent Sheet edits.
 
 For partial publication, resume or restore:
 
