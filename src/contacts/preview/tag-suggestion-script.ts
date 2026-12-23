@@ -99,11 +99,30 @@ const choices=(suggestionsFor(id)??[]).filter(row=>row.confidence>=minConfidence
 const inherited=new Set(choices.flatMap(tag=>resolve([tag]).inherited.map(parent=>tagKey(parent.tag))));
 return choices.filter(tag=>!inherited.has(tagKey(tag)));
 }
+function suggestedChips(id,rows=suggestionsFor(id)){
+const chips=new Map((rows??[]).map(({tag,reason})=>[tagKey(tag),{reason,via:[]}]));
+if(!chips.size)return chips;
+const mine=new Set(effective(id).map(tagKey));
+for(const {tag} of rows)for(const {tag:parent} of resolve([tag]).inherited){
+const key=tagKey(parent);
+if(mine.has(key))continue;
+if(!chips.has(key))chips.set(key,{via:[]});
+chips.get(key).via.push(tag);
+}
+return chips;
+}
+function appendIncluded(button){
+const label=document.createElement('span');
+label.className='tag-included';label.textContent='Included';label.setAttribute('aria-hidden','true');
+button.append(label);
+}
 function markSuggestedChoice(button,suggestion){
 if(!suggestion)return;
 button.classList.add('suggested');
-button.title=suggestion.reason;
-button.setAttribute('aria-description','Suggested: '+suggestion.reason);
+const {reason,via=[]}=suggestion,included=via.length?'Included via '+via.join(', '):'';
+if(included)appendIncluded(button);
+button.title=[included,reason].filter(Boolean).join('. ');
+button.setAttribute('aria-description',[included,reason&&'Suggested: '+reason].filter(Boolean).join('. '));
 }
 function showSuggestions(list,id,rows,say, refocusAfterDismiss){
 const error=keywordError||evidenceError;

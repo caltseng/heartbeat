@@ -21,6 +21,9 @@ Order: recent direct contacts, shared chats, then no known activity.
 ![Quick tag with fictional tag choices](../assets/screenshots/quick-tag.png)
 
 Pick a **Round**. Search with **Find a tag**. Checkmarks show choices; sparkles explain suggestions.
+Suggested catalogue parents count as suggestions and show **Included** on their chips.
+Accepting a child includes its parents without selecting them as separate Sheet tags.
+The tag filters in People, Connections, and Reach out match both saved and included tags.
 Choose chips or copy your last tags with **Repeat last (R)** without advancing.
 **Contact**: email, text, call or copy saved emails/phones; postal under **Address**.
 If Christian status is blank, the cross sparkles and counts as a suggestion when a suggested tag defaults to Christian or comes from a household member marked Christian.

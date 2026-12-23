@@ -131,7 +131,7 @@ createNote.hidden=!canCreate;
 createNote.textContent=pending?(pending.busy?'Adding this person to your Sheet.':pending.message):
  'Choosing a tag also adds this person to your Sheet.';
 indexSuggestions(businessIds(true));
-const suggested=new Map((selectedId===null?[]:suggestionsFor(selectedId)??[]).map(row=>[tagKey(row.tag),row]));
+const suggested=suggestedChips(selectedId);
 const mine=new Set(explicitTags.map(tagKey)),inherited=inheritedByKey(explicitTags);
 const filter=tagKey(search.value),focus=choiceBox.contains(document.activeElement)?document.activeElement.dataset.tagKey:null;
 choiceBox.replaceChildren();
@@ -207,6 +207,11 @@ window.heartbeatConnectionHasTags=(key,node)=>{
 const id=contactsByKey.get(key)??createdFor(node,key,node)?.id;
 return byId.has(id)&&reviewOf(id)!=='business'&&explicit(id).length>0;
 };
+window.heartbeatConnectionMatchesTag=(key,node,tag)=>{
+const id=contactsByKey.get(key)??createdFor(node,key,node)?.id;
+return byId.has(id)&&effective(id).some(value=>tagKey(value)===tag);
+};
+window.heartbeatConnectionTagChoices=()=>[...tagChoices];
 window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false,groupId=null,links=null,memberSheetKey=null,person=null)=>{
 if(node!==selectedNode||key!==sheetKey||!taggable){
 closeEditor();search.value='';

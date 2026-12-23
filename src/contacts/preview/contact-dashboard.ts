@@ -20,7 +20,8 @@ import { WORKSPACE_SAVING_SCRIPT } from './workspace-saving.ts';
 import { EDIT_STORE_SCRIPT, EDIT_STORE_STYLE } from './edit-store-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
-import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
+import { createFriendshipTagResolver, projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
+import { friendshipTagKey } from '../model/sheet-tables.ts';
 import type { FriendshipTagRelationship, FriendshipTagRules } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, dashboardBrand } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
@@ -210,8 +211,10 @@ function workspaceActivity(options: DashboardOptions) {
     groupDates, groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
+  const resolveTags = options.friendshipTagCatalogue && options.friendshipTagRelationships?.length
+    ? createFriendshipTagResolver(options.friendshipTagRelationships, friendshipTagKey) : undefined;
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex, chartIndex, business, groupDates, buildAt });
+    directIndex, chartIndex, business, groupDates, buildAt, resolveTags });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail, { whatsappGraph, buildAt });
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
@@ -229,7 +232,7 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
   return { graph, buildAt, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
-    photoFor, chrome, groupTagging, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
+    photoFor, chrome, groupTagging, resolveTags, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
 }
 
 function groupTagRoutes(data: ReturnType<typeof groupTagData>) {
@@ -242,7 +245,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const { snapshot, observations, suggestions, whatsapp, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  const { graph, buildAt, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
+  const { graph, buildAt, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging, resolveTags } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -333,7 +336,7 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     about: '<p>Last contact counts one-to-one chats, every shared group chat and group emails.</p>',
     body: `${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
     groupDates, triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
-    addressNames: graph.addressNames })}
+    addressNames: graph.addressNames, resolveTags })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary class="ui-disclosure">${suggestions.length} shared addresses</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} contacts</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
