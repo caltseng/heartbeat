@@ -123,6 +123,24 @@ test('refresh pins each historical Review links input alongside its tuple', t =>
   assert.throws(() => loadPrivateRefreshConfig(f.configFile()), /only specify historical Sheet build inputs/);
 });
 
+test('refresh rejects tuple changes during approval but rollback does not need the tuple', async t => {
+  const f = fixture(t), args = ['--sheet', path.basename(f.sheetFile)], name = 'review-tuple.json';
+  const tuple = f.write(name, args);
+  f.config.recipe.args.push('--reviewed-link-inputs', name);
+  const config = f.configFile();
+  await assert.rejects(runPrivateRefresh(config, 'refresh', { approve: async () => {
+    f.write(name, [...args, '--time-zone', 'UTC']);
+    return true;
+  } }), { code: 'refresh_input_changed' });
+  assert.deepEqual(fs.readdirSync(f.run), []);
+  await runPrivateRefresh(config, 'refresh', { approve, readSheet: f.readSheet, browser: async () => {} });
+  assert.equal(f.receipts().status, 'published');
+  fs.unlinkSync(tuple);
+  await runPrivateRefresh(config, 'rollback', { approve });
+  assert.equal(f.receipts().status, 'rolled-back');
+  assert.ok(f.targets.every(target => fs.readdirSync(target).length === 0));
+});
+
 test('daily Muse refresh pins unchanged exports and recovers a verified interrupted capture', async t => {
   const f = fixture(t), sync = f.directory('chat-recency');
   const input = path.join(f.root, 'contacts.csv');

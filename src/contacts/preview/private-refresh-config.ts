@@ -42,7 +42,7 @@ type RawConfig = { schemaVersion: 1; kind: 'heartbeat-private-refresh'; runDirec
     groupMeParts?: string[]; museDirectory?: string };
   recipe: { args: string[] } };
 
-function resolveConfig(value: RawConfig, file: string, digest: string) {
+function resolveConfig(value: RawConfig, file: string, digest: string, mode: 'refresh' | 'rollback' = 'refresh') {
   const base = path.dirname(path.resolve(file));
   const resolve = (value: unknown, label: string) => {
     const input = text(value, label);
@@ -64,8 +64,8 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   const gmailInputs = typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? [];
   const gmailFiles = gmailSnapshotFiles(gmailInputs);
   if (gmailFiles.length) buildOptions.gmailFile = gmailFiles;
-  const reviewedLinkInputs = readReviewedLinkInputs(reviewedLinkInputsFiles);
-  const reviewedLinkFiles = reviewedLinkInputs.flatMap(tuple => tuple.dependencies);
+  const reviewedLinkInputs = mode === 'refresh' ? readReviewedLinkInputs(reviewedLinkInputsFiles) : [];
+  const reviewedLinkFiles = reviewedLinkInputs.flatMap(({ manifest: [file], dependencies }) => [file, ...dependencies]);
   const pathInputs = args.flatMap((file, index) => {
     const flag = args[index - 1];
     if (index % 2 === 0 || literalFlags.has(flag) || flag === '--gmail' || flag === '--reviewed-link-inputs') return [];
@@ -117,10 +117,10 @@ function readConfigInput(file: string) {
   return { value: decodeJSON(raw, 'Refresh config') as unknown, digest: hash(raw) };
 }
 
-export function loadPrivateRefreshConfig(file: string) {
+export function loadPrivateRefreshConfig(file: string, mode: 'refresh' | 'rollback' = 'refresh') {
   const { value, digest } = readConfigInput(file);
   validate(value, schema, 'Refresh config');
-  return resolveConfig(value as RawConfig, file, digest);
+  return resolveConfig(value as RawConfig, file, digest, mode);
 }
 
 // An explicit saved floor from the recipe stays alongside each ledger already published to a target.

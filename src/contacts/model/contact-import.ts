@@ -133,6 +133,7 @@ const historicalLinkExcluded = new Set(['--input', '--google-people', '--contact
 
 type ReviewedLinkInputs = {
   options: Omit<ContactImportOptions, 'reviewedLinkInputs' | 'reviewedLinkInputsFiles'>;
+  manifest: [file: string, digest: string];
   dependencies: string[];
 };
 
@@ -140,12 +141,12 @@ function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInpu
   requireValue(files.length <= 16, 'Choose at most 16 retained Review links input tuples.');
   return files.map(file => {
     const location = path.resolve(file);
-    const value: unknown = decodeJSON(readPrivateFile(location, 256 * 1024,
-      'Choose a bounded local Review links input tuple outside Git.'), 'Reviewed link inputs');
+    const raw = readPrivateFile(location, 256 * 1024, 'Choose a bounded local Review links input tuple outside Git.');
+    const value: unknown = decodeJSON(raw, 'Reviewed link inputs');
     requireValue(Array.isArray(value) && value.length <= 512 && value.length % 2 === 0 &&
       value.every((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0),
       'Reviewed link inputs must be a bounded array of import flag/value pairs.');
-    const dependencies = [location];
+    const dependencies: string[] = [];
     const args = value.map((entry, index) => {
       if (index % 2 === 0) {
         requireValue(!historicalLinkExcluded.has(entry), 'Reviewed link inputs can only specify historical Sheet build inputs.');
@@ -164,7 +165,7 @@ function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInpu
     for (const gmail of typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? []) {
       requireValue(fs.lstatSync(gmail).isFile(), 'List each historical Gmail file explicitly, not a directory.');
     }
-    return { options, dependencies };
+    return { options, manifest: [location, hash(raw)], dependencies };
   });
 }
 
