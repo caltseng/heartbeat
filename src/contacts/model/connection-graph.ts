@@ -167,6 +167,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence, reviewAccounts, reviewNameAccounts: new Map<string, string | null>(), reviewNativeSlots: new Map<string, string | null>(),
+        reviewCaptureAccounts: new Map<string, string | null>(),
     linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
       byReason: {} as Partial<Record<NameMatchReason, number>>, sheetDuplicates: [] as SheetNameDuplicate[] },
     nameJoinReasons: new Map<string, NameMatchReason>(),
@@ -495,6 +496,14 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
             const legacy = legacyChatReviewKey(member), value = unanchored === nameKey ? nameKey : null;
             const previous = context.reviewNativeSlots.get(legacy);
             context.reviewNativeSlots.set(legacy, previous === undefined || previous === value ? value : null);
+          }
+          if (nameKey && 'reportedChatId' in member && member.captureDigest && !stableAccount) {
+            // Before chat-name keys, a daily capture keyed this slot by its capture; that key still names this account.
+            const capture = hashJSON([memberRef(member), member.participantName]);
+            if (capture !== account) {
+              const previous = context.reviewCaptureAccounts.get(capture);
+              context.reviewCaptureAccounts.set(capture, previous === undefined || previous === account ? account : null);
+            }
           }
           if (standaloneThread && stableAccount === `native-dm:${standaloneThread}`)
             context.priorNativeReviewAccounts.set(member, unanchored);
@@ -3601,7 +3610,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs,
-      reviewNameAccounts: context.reviewNameAccounts, reviewNativeSlots: context.reviewNativeSlots,
+      reviewNameAccounts: context.reviewNameAccounts, reviewNativeSlots: context.reviewNativeSlots, reviewCaptureAccounts: context.reviewCaptureAccounts,
       reviewRejectionAliases: reviewRejectionAliases(context) } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     ...(contactFallbackDays.size && { contactFallbackDays }),

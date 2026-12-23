@@ -127,6 +127,8 @@ function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly Re
     if (name && !legacy.has(slot) && !ambiguous.has(slot)) legacy.set(slot, name);
   }
   return (key: string) => {
+    const capture = graph.reviewCaptureAccounts?.get(key);
+    if (capture !== undefined) return capture && byAccount.has(capture) ? capture : null;
     const name = legacy.get(key) ?? key;
     if (names?.has(name)) {
       const account = names.get(name);

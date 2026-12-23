@@ -200,6 +200,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
   reviewNameAccounts?: ReadonlyMap<string, string | null>;
   reviewNativeSlots?: ReadonlyMap<string, string | null>;
+  reviewCaptureAccounts?: ReadonlyMap<string, string | null>;
   reviewRejectionAliases?: ReadonlyMap<string, string | null>;
   legacyTrackingKeys?: ReadonlyMap<string, string>;
   linkRosterRefs?: ReadonlySet<string> }

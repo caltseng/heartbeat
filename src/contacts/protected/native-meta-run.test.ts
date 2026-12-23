@@ -11,7 +11,7 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
-import { legacyChatReviewKey, reviewAccountKey } from '../model/connection-identity.ts';
+import { legacyChatReviewKey, memberRef, reviewAccountKey } from '../model/connection-identity.ts';
 import type { ChartMember, PeopleLinks } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { participantApprovalKey } from '../model/participant-approvals.ts';
@@ -477,6 +477,22 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
     participants: [...group.participants, { name: group.participants[unnamedSlot].name, id: null }] };
   assert.deepEqual(slotReview(pinnedModel, [{ ...muse, records: [duplicated] }]), ['missing-person'],
     'a slot the reviewed roster left ambiguous stays unresolved');
+  // A pre-chat-name decision on an ID-less daily-capture slot in a real (non-local) chat names its capture key.
+  const dailyMuse: MuseRecency = { ...muse, records: [{ ...museGroup, museReviewSlots: museGroup.participants.map((p, participantIndex) =>
+    p.id === null ? { captureDigest: 'c'.repeat(64), snapshotChatIndex: 0, participantIndex } : null) }] };
+  const dailyModel = connectionModel({ muse: mergeNativeMeta([dailyMuse], []).graph, observations: null, contacts, timeZone: 'UTC',
+    collectLinkEvidence: true });
+  const dailyMember = [...dailyModel.linkEvidence.values()].flatMap(facts => facts.members)
+    .find((member): member is Extract<ChartMember, { reportedChatId: unknown }> => 'captureDigest' in member && !!member.captureDigest &&
+      member.reportedChatId === 'muse-club' && member.participantName === rosterMember.participantName);
+  assert.ok(dailyMember);
+  const captureKey = hashJSON([memberRef(dailyMember), dailyMember.participantName]);
+  const captureLinks = { people: [], rejections: [{ person: 'f'.repeat(64), contact: rejectedContact, accounts: [captureKey] }] } as
+    unknown as PeopleLinks;
+  const captureReview = stablePeopleReview(captureLinks, dailyModel, new Map(contacts.map(row => [row.sourceKey, row])));
+  assert.deepEqual([captureReview.rejections.length, captureReview.attention], [1, []],
+    'a saved capture-key rejection still resolves on the same daily export');
+  assert.notEqual(captureReview.rejections[0].accounts?.[0], captureKey, 'and now names the current account');
 
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
