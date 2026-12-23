@@ -92,6 +92,23 @@ function standingRecorded() {
   outsideStanding(STANDING_RECORD.every(line => text.split('\n').includes(line)), 'the recorded owner approval was not found');
 }
 
+// The Sheet baseline must be the verified snapshot of an earlier published refresh with the same spreadsheet, tabs, fields and
+// CLI schema. Standing runs only repeat that scope, so each chain starts at an owner-approved run.
+function standingSheetSource({ request }: ReturnType<typeof readSheetRefreshRequest>) {
+  const reason = 'the Sheet baseline is not the snapshot of a published earlier refresh with the same spreadsheet, tabs, fields and schema';
+  const bundle = path.dirname(path.resolve(request.sheetFile)), sheetStep = path.resolve(bundle, '..', '..'), priorRun = path.dirname(sheetStep);
+  outsideStanding(path.basename(request.sheetFile) === 'sheet-snapshot.json' && path.basename(bundle) === 'bundle' &&
+    path.basename(path.dirname(bundle)) === 'refresh' && path.basename(sheetStep) === 'sheet' &&
+    fs.existsSync(path.join(priorRun, RECEIPT)) && fs.existsSync(path.join(sheetStep, CHECKPOINT)), reason);
+  const prior = read(path.join(priorRun, RECEIPT)) as Partial<Receipt> | null;
+  const memo = read(path.join(sheetStep, CHECKPOINT)) as { digest?: unknown } | null;
+  const earlier = read(path.join(bundle, 'refresh-request.original.json')) as Partial<typeof request> | null;
+  const scope = (value: Partial<typeof request> | null) => JSON.stringify([value?.cli?.schemaDigest, value?.cli?.spreadsheetFlag,
+    value?.tables?.map(table => [table?.title, table?.fields]), value?.migrateLegacyReviews ?? false]);
+  outsideStanding(prior?.status === 'published' && isDigest(memo?.digest) && prior.steps?.sheet?.digest === memo.digest &&
+    memo.digest === hashJSON(treeHashes(sheetStep, CHECKPOINT)) && scope(earlier) === scope(request), reason);
+}
+
 async function approve(mode: 'refresh' | 'rollback', digest: string) {
   requireValue(process.stdin.isTTY, 'Exact owner approval needs an owner-operated terminal. Routine runs within standing approval ' +
     'use --standing-approval (see the private refresh runbook).', 'refresh_approval_required');
@@ -191,7 +208,10 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
     outsideStanding(mode === 'refresh', 'rollback keeps its exact owner approval');
     outsideStanding(!native && !config.groupMeParts.length, 'a protected extraction from raw archives');
     standingRecorded();
-    if (sheetInput) standingSheet(sheetInput.tables, sheetInput.request.budget);
+    if (sheetInput) {
+      standingSheet(sheetInput.tables, sheetInput.request.budget);
+      standingSheetSource(sheetInput);
+    }
     standingSaved(museDirectory ? museExportFiles(museDirectory).map(entry => entry.path) : []);
   } else {
     requireValue(await (dependencies.approve ?? approve)(mode, hashJSON(approved)), 'Exact owner approval is required for this invocation.',

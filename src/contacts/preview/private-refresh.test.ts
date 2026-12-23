@@ -587,32 +587,54 @@ test('new builds require Reach out and Review links but can roll back an older p
 
 const ownerPrompt = async (): Promise<boolean> => assert.fail('A standing-approval run must not prompt.');
 
-test('a standing-approval refresh within the recorded bounds publishes without a prompt and records its authority', async t => {
-  const f = fixture(t), configFile = f.configFile();
-  await runPrivateRefresh(configFile, 'refresh', { approve: ownerPrompt, readSheet: f.readSheet, browser: async () => {} }, 'standing');
+// A standing run re-reads the Sheet scope of an earlier owner-approved refresh, using its verified snapshot as the baseline.
+async function afterOwnerRefresh(f: ReturnType<typeof fixture>) {
+  await runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet, browser: async () => {} });
+  const request = read(path.join(f.root, f.config.sources.sheetRequest)), next = f.directory('next-run');
+  const bundle = path.join(f.run, 'sheet', 'refresh', 'bundle');
+  const writeRequest = (changes: object = {}) =>
+    f.write('standing-request.json', { ...request, sheetFile: path.join(bundle, 'sheet-snapshot.json'), ...changes });
+  writeRequest();
+  const config = f.write('standing-refresh.json', { ...f.config, runDirectory: 'next-run',
+    sources: { ...f.config.sources, sheetRequest: 'standing-request.json' } });
+  f.commands.length = 0;
+  return { request, next, bundle, writeRequest, config };
+}
+
+test('a standing-approval refresh within the recorded scope publishes without a prompt and records its authority', async t => {
+  const f = fixture(t), { next, config } = await afterOwnerRefresh(f);
+  await runPrivateRefresh(config, 'refresh', { approve: ownerPrompt, readSheet: f.readSheet, browser: async () => {} }, 'standing');
   assert.equal(f.commands.length, 2);
-  assert.deepEqual([f.receipts().status, f.receipts().authority], ['published', 'standing']);
-  assert.ok(f.targets.every(target => fs.existsSync(path.join(target, 'connections.html'))));
+  const receipt = read(path.join(next, 'private-refresh-receipt.json'));
+  assert.deepEqual([receipt.status, receipt.authority, f.receipts().authority], ['published', 'standing', 'owner']);
 });
 
-test('standing approval refuses rollback and out-of-bound or uncertain inputs before any read or write', async t => {
-  const f = fixture(t), request = path.join(f.root, f.config.sources.sheetRequest), original = read(request);
+test('standing approval refuses rollback and out-of-scope or uncertain inputs before any read or write', async t => {
+  const f = fixture(t), { request, next, bundle, writeRequest, config } = await afterOwnerRefresh(f);
+  const published = f.targets.map(target => treeHashes(target));
   const rejects = async (configFile: string, mode: 'refresh' | 'rollback' = 'refresh') => {
     await assert.rejects(runPrivateRefresh(configFile, mode, { approve: ownerPrompt, readSheet: f.readSheet,
       browser: async () => {} }, 'standing'), { code: 'refresh_standing_scope' });
     assert.deepEqual(f.commands, []);
-    assert.deepEqual(fs.readdirSync(f.run), []);
-    assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
+    assert.deepEqual(fs.readdirSync(next), []);
+    assert.deepEqual(f.targets.map(target => treeHashes(target)), published);
   };
-  await rejects(f.configFile(), 'rollback');
+  await rejects(config, 'rollback');
+  await rejects(f.write('unproven-baseline.json', { ...f.config, runDirectory: 'next-run' }));
+  writeRequest({ tables: [{ ...request.tables[0], fields: [...request.tables[0].fields.slice(0, -1), 'Added field'] }] });
+  await rejects(config);
   // 4,999 contact rows plus 2 household rows exceed 5,000 rows across the run.
-  f.write(path.basename(request), { ...original, budget: { ...original.budget, maxCalls: 3 }, tables: [
-    { ...original.tables[0], range: 'A1:H5001' }, { title: 'Households', range: 'A1:B4', fields: ['Household', 'Members'] }] });
-  await rejects(f.configFile());
-  f.write(path.basename(request), original);
+  writeRequest({ budget: { ...request.budget, maxCalls: 3 }, tables: [{ ...request.tables[0], range: 'A1:H5001' },
+    { title: 'Households', range: 'A1:B4', fields: ['Household', 'Members'] }] });
+  await rejects(config);
+  writeRequest();
+  const snapshot = path.join(bundle, 'sheet-snapshot.json');
+  fs.writeFileSync(snapshot, JSON.stringify({ ...read(snapshot), spreadsheetId: 'another-sheet' }));
+  await rejects(config);
   const csv = path.join(f.root, 'contacts.csv');
   fs.writeFileSync(csv, 'Name\nFictional Person\n');
-  await rejects(f.write('csv-refresh.json', { ...f.config, sources: { manualRuns: ['projected.json'] }, recipe: { args: ['--input', csv] } }));
+  await rejects(f.write('csv-refresh.json', { ...f.config, runDirectory: 'next-run', sources: { manualRuns: ['projected.json'] },
+    recipe: { args: ['--input', csv] } }));
   const copies = f.directory('saved'), files = Array.from({ length: 257 }, (_, index) => path.join(copies, `copy-${index}.json`));
   files.forEach(file => fs.writeFileSync(file, '{}'));
   assert.doesNotThrow(() => standingSavedFiles(files.slice(1)));
