@@ -655,6 +655,79 @@ test('standing approval refuses rollback and out-of-scope or uncertain inputs be
   assert.throws(() => standingSavedFiles([copies]), { code: 'refresh_standing_scope' });
 });
 
+// Synthetic archived Review links page and the reviewed-link tuple that pins it, used through the saved --sheet route.
+function historicalPageRun(f: ReturnType<typeof fixture>, pageName = 'archived-link-people.html',
+  content = `<script id="link-people-data" type="application/json">${JSON.stringify({ draftScope: 'a'.repeat(64), rows: [] })}</script>`) {
+  const page = path.join(f.root, pageName), journal = f.write('historical-edits.json', { kind: 'heartbeat-edits', entries: {} });
+  fs.writeFileSync(page, content);
+  const tupleArgs = ['--sheet', path.basename(f.sheetFile), '--historical-review-edits', path.basename(journal),
+    '--historical-review-edits-sha256', hash(fs.readFileSync(journal)),
+    '--historical-review-page', pageName, '--historical-review-page-sha256', hash(fs.readFileSync(page))];
+  const tuple = f.write('review-tuple.json', tupleArgs);
+  const next = path.join(f.root, 'next-run');
+  fs.mkdirSync(next, { recursive: true });
+  const config = (args: string[] = [], tuples = ['review-tuple.json']) => f.write('saved-sheet-refresh.json', { ...f.config,
+    runDirectory: 'next-run', sources: { manualRuns: ['projected.json'] },
+    recipe: { args: ['--sheet', f.sheetFile, ...tuples.flatMap(name => ['--reviewed-link-inputs', name]), ...args] } });
+  return { page, journal, tuple, tupleArgs, next, config };
+}
+
+test('a standing saved --sheet refresh admits a digest-pinned archived Review links page without a published Sheet request',
+  async t => {
+    const f = fixture(t), { page, next, config } = historicalPageRun(f);
+    const file = config();
+    assert.equal(loadPrivateRefreshConfig(file).sheetRequest, undefined);
+    // Preflight passes; the synthetic journal then fails the build's own historical proof, which still applies.
+    await assert.rejects(runPrivateRefresh(file, 'refresh', { approve: ownerPrompt, readSheet: f.readSheet,
+      browser: async () => {} }, 'standing'), { code: 'historical_journal_changed' });
+    assert.deepEqual(f.commands, []);
+    const receipt = read(path.join(next, 'private-refresh-receipt.json'));
+    assert.deepEqual([receipt.authority, receipt.status, receipt.failure], ['standing', 'failed',
+      { step: 'build', code: 'historical_journal_changed' }]);
+    assert.ok(fs.existsSync(page));
+  });
+
+test('standing approval rejects arbitrary, misbound, unpinned or invalid HTML before any read or write', async t => {
+  const f = fixture(t), { page, tupleArgs, next, config } = historicalPageRun(f);
+  const published = f.targets.map(target => treeHashes(target));
+  const rejects = async (file: string) => {
+    await assert.rejects(runPrivateRefresh(file, 'refresh', { approve: ownerPrompt, readSheet: f.readSheet,
+      browser: async () => {} }, 'standing'), { code: 'refresh_standing_scope' });
+    assert.deepEqual(f.commands, []);
+    assert.deepEqual(fs.readdirSync(next), []);
+    assert.deepEqual(f.targets.map(target => treeHashes(target)), published);
+  };
+  // An HTML file outside the historical page role, even the same pinned page reused, stays subject to the JSON rule.
+  await rejects(config(['--muse', page]));
+  f.write('misbound-tuple.json', [...tupleArgs, '--muse', path.basename(page)]);
+  await rejects(config([], ['misbound-tuple.json']));
+  const other = path.join(f.root, 'other.html');
+  fs.copyFileSync(page, other);
+  await rejects(config(['--muse', other]));
+  // A page whose bytes no longer match its pinned digest.
+  const bytes = fs.readFileSync(page);
+  fs.writeFileSync(page, `${bytes} `);
+  await rejects(config());
+  fs.writeFileSync(page, bytes);
+  // A pinned page must be an archived Review links HTML page.
+  historicalPageRun(f, 'archived-link-people.txt');
+  await rejects(config());
+  historicalPageRun(f, 'archived-link-people.html', '<p>not a Review links page</p>');
+  await rejects(config());
+  fs.unlinkSync(page);
+  await rejects(config());
+});
+
+test('historical review pages count toward the standing saved-input file bound', t => {
+  const f = fixture(t), copies = f.directory('saved'), { page, tupleArgs } = historicalPageRun(f);
+  const digest = tupleArgs[tupleArgs.indexOf('--historical-review-page-sha256') + 1];
+  const files = Array.from({ length: 256 }, (_, index) => path.join(copies, `copy-${index}.json`));
+  files.forEach(file => fs.writeFileSync(file, '{}'));
+  assert.doesNotThrow(() => standingSavedFiles(files.slice(1), [{ file: page, digest }, { file: page, digest }]));
+  assert.throws(() => standingSavedFiles(files, [{ file: page, digest }]), { code: 'refresh_standing_scope' });
+  assert.throws(() => standingSavedFiles(files.slice(1), [{ file: page, digest: 'b'.repeat(64) }]), { code: 'refresh_standing_scope' });
+});
+
 test('the refresh CLI keeps exact owner approval for a standing-approval rollback', async t => {
   const f = fixture(t), result = await cli(refreshCLI, ['--rollback', '--standing-approval', '--config', f.configFile()]);
   assert.equal(result.status, 1);

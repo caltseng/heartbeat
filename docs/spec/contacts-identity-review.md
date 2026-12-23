@@ -42,68 +42,59 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 (16 MiB; older files 1 MiB).
 
 `--review-edits <heartbeat-edits.jsonl>` replays choices over `--people-links`.
-When replacing a Muse export, pass the old file as `--reviewed-muse` to recover
+Replacing a Muse export? Pass the old file as `--reviewed-muse` to recover
 older slot choices; each reviewed Messenger or Instagram source needs exactly
-one current snapshot. If other inputs changed too, such as the Sheet, Gmail or
-text-message captures, pass `--reviewed-link-inputs <historical-inputs.json>`
-for each retained build tuple (up to 16). Each file is a JSON array of the
-original import flag/value pairs: include `--sheet`, every source used by that
-build in its original order, and the original `--people-links` if the draft
-used one. For example:
+one current snapshot. If the Sheet, Gmail or text captures also changed, pass
+`--reviewed-link-inputs <historical-inputs.json>` per retained build tuple (up
+to 16): a JSON array of that build's original import flag/value pairs, with
+`--sheet`, every source in original order and any original `--people-links`:
 
 ```json
 ["--sheet", "old-sheet.json", "--gmail", "old-gmail.json",
  "--muse", "old-messenger.json", "--muse", "old-text.json", "--time-zone", "UTC"]
 ```
 
-Paths inside the tuple are relative to that file. List each saved Gmail file
-explicitly, not a directory. Omit output, journal, refresh-gate and portrait-fill
-arguments, except for the historical proof below. Keep tuples and inputs outside Git.
+Tuple paths are tuple-relative. List saved Gmail files, not directories.
+Omit output, journal, refresh-gate and portrait-fill arguments except the
+historical proof below. Keep tuples and inputs outside Git.
 
-If that page was built after replaying a nonempty edit journal, include the
-page's resulting `people-links.reviewed.json` as `--people-links` when present,
-and append `--historical-review-edits`, the path to an immutable copy of that
-build's journal export, `--historical-review-edits-sha256`, and the lowercase
-SHA-256 of that copy's exact bytes. Also provide `--historical-review-page` with
-the archived `link-people.html`, and `--historical-review-page-sha256` with the
-lowercase SHA-256 of its bytes. All four flags belong inside the tuple, not the
-current build recipe. The copy must not be the current journal. The page's
-recorded scope must match exactly one of the two historical scope formats.
-A missing, changed, or mismatched proof stops the build. Its contents determine
-the historical scope and the original page's unique row-to-account identities;
-its choices are not replayed into the current build. Missing, ambiguous or
-unreadable row identities are not inferred from a rebuilt historical roster.
+If that page followed a nonempty edit journal replay, add its
+`people-links.reviewed.json` (if any) as `--people-links`, and in the tuple
+`--historical-review-edits` (an immutable copy of that build's journal export,
+not the current one), `--historical-review-page` (the archived
+`link-people.html`) and their lowercase SHA-256s as
+`--historical-review-edits-sha256` and `--historical-review-page-sha256`.
+The page's scope must match exactly one historical scope format; a missing,
+changed or mismatched proof stops the build. The page fixes that scope and its
+unique row-to-account identities; its choices are not replayed, and missing,
+ambiguous or unreadable identities are not inferred.
+[Standing-approval refreshes](../runbooks/private-refresh.md) admit only these
+digest-paired pages as HTML: Heartbeat's own gate evidence, not imported
+exports, within the saved-export file and byte bounds.
 
-Keep using `--reviewed-muse` in
-the current build where an old Messenger or Instagram slot needs to be matched
-to its current account; the tuple only verifies the journal's original scope.
-The current build still decides whether each verified identity resolves and
-uses only its own evidence, dates and coverage. No journal entries are changed.
-An older choice with no verified identity counts as kept by the supplied links
-when they reach this build holding that decision under the same legacy key and
-contact; it is never replayed, and the saved link reports its own state.
-A copy saved in another draft scope is a duplicate when its legacy key, contact
-and kind match a copy that resolves to exactly one verified identity; the
-verified copy keeps its place in the journal.
-Review uses reported accounts or unique exact names in the same chat.
+Keep using `--reviewed-muse` to match an old Messenger or Instagram slot to its
+current account; the tuple only verifies the journal's original scope. The
+current build resolves each verified identity from its own evidence, dates and
+coverage. No journal entries are changed.
+An unverified older choice counts as kept when the supplied links hold it under
+the same legacy key and contact; it is never replayed and the link reports its
+state. Another draft scope's copy matching the legacy key, contact and kind of
+a copy with one verified identity is a duplicate; the verified copy stays.
+Review uses reported accounts or unique exact same-chat names.
 **Saved links to check** lists unverifiable choices, including unpinned chat slots.
-A merged choice counts as applied only when the build carries it out; one the
-build holds is listed with its reason.
+A merged choice is applied only when carried out; held ones list a reason.
 
 ### Merging duplicate Sheet rows
 
-The helper unions details, sources, tags and households, preserves business
-classification, and verifies writes. Prior name rules, reviewed links and name,
-email and phone matches follow the surviving row without changing saved
-decisions or source accounts. Undo restores each row's links. Hidden activity
-stays hidden, and people in distinct slots of the same chat roster stay
-separate. Previously shared phones or a row that gains an owner address can
-suspend a Messages approval without deleting it. Helper merges record which
-mailboxes were copied, distinguishing them from mailboxes already on the
-survivor. They widen the grid within the configured range if needed and
-write nothing if the range cannot hold that history. In a chain of merges,
-a known copy does not count as another original owner of a mailbox or phone.
-Existing review pins for Sheets without recorded mailbox history remain valid.
+The helper unions details, sources, tags and households, keeps business
+classification and verifies writes. Name rules, reviewed links and name, email
+and phone matches follow the survivor, keeping saved decisions and source
+accounts; undo restores each row's links. Hidden activity stays hidden; distinct
+slots of one chat roster stay separate. Previously shared phones or a newly
+owned address suspend, not delete, a Messages approval. Merges record copied
+mailboxes, widening the grid within range or writing nothing if it cannot hold
+that history; in merge chains a known copy is not another original owner.
+Review pins for Sheets without mailbox history remain valid.
 
 ## Request and workflow
 
