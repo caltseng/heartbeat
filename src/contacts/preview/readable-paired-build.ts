@@ -117,8 +117,11 @@ export function savedRefreshBuild(configFile: string) {
   requireValue(files.every(file => fs.realpathSync(file) !== sheetFile),
     'Use an immutable copy for --reviewed-sheet or any other input that refers to the shared Sheet.',
     'paired_shared_sheet_input');
-  const inputDigest = hashJSON([path.resolve(configFile), config.digest, files.map(file =>
-    [file, hash(privateFile(file, (file === saved.reviewEditsFile ? 256 : 64) * 1024 * 1024))])]);
+  const hashes = new Map(files.map(file =>
+    [file, hash(privateFile(file, (file === saved.reviewEditsFile ? 256 : 64) * 1024 * 1024))]));
+  requireValue(saved.reviewedLinkInputs.every(({ manifest: [file, digest] }) => hashes.get(file) === digest),
+    'Historical Review links inputs changed while checking the saved build.', 'paired_input_changed');
+  const inputDigest = hashJSON([path.resolve(configFile), config.digest, [...hashes]]);
   // The pinned manifests bind their referenced assets. Check those bytes too, including just before cutover.
   const photoFiles = typeof saved.photosFile === 'string' ? [saved.photosFile] : saved.photosFile ?? [];
   for (const file of photoFiles) readProfilePhotos(file, 'private');

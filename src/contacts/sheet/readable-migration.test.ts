@@ -437,6 +437,25 @@ test('the pair reads saved native metadata only from committed protected runs, a
   assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'paired_shared_sheet_input' });
 });
 
+test('a paired build rejects a historical tuple changed between parsing and pinning', t => {
+  const h = harness(t), directory = path.dirname(h.refreshConfig);
+  const sheet = path.join(directory, 'historical-sheet.json');
+  fs.copyFileSync(h.snapshotFile, sheet);
+  const tuple = path.join(directory, 'review-tuple.json'), args = ['--sheet', sheet];
+  fs.writeFileSync(tuple, encode(args));
+  const config = JSON.parse(fs.readFileSync(h.refreshConfig, 'utf8'));
+  config.recipe.args.push('--reviewed-link-inputs', tuple);
+  fs.writeFileSync(h.refreshConfig, encode(config));
+  savedRefreshBuild(h.refreshConfig);
+  const read = fs.readFileSync;
+  let reads = 0;
+  t.mock.method(fs, 'readFileSync', (...argsRead: Parameters<typeof fs.readFileSync>) => {
+    if (argsRead[0] === tuple && ++reads === 2) fs.writeFileSync(tuple, encode([...args, '--time-zone', 'UTC']));
+    return Reflect.apply(read, fs, argsRead);
+  });
+  assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'paired_input_changed' });
+});
+
 test('a formula blocks the trial before writes, and an uncertain create is not sent again', t => {
   const failed = harness(t);
   failed.formula();

@@ -98,7 +98,7 @@ function coveragePassed(preview: string, expectSources: boolean) {
 }
 
 export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'rollback', dependencies: Dependencies = {}) {
-  const config = loadPrivateRefreshConfig(configFile, mode);
+  const config = loadPrivateRefreshConfig(configFile, { readHistoricalInputs: mode === 'refresh' });
   const { digest, runDirectory: root, targets, museDirectory } = config;
   const writable = [root, ...targets];
   writable.forEach((location, index) => {

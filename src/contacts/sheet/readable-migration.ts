@@ -101,7 +101,7 @@ function loadTrial(folder: string, requestDigest: string): Trial {
 
 function checkConsumers(request: Request, grid: Grid, pinned: Buffer) {
   const config = loadHelperConfig(request.helperConfig);
-  const refresh = loadPrivateRefreshConfig(request.refreshConfig);
+  const refresh = loadPrivateRefreshConfig(request.refreshConfig, { readHistoricalInputs: false });
   const sameFile = (file?: string) => file !== undefined &&
     fs.realpathSync(file) === fs.realpathSync(request.snapshotFile);
   requireValue(sameFile(config.sheetFile) && config.sheetBytes.equals(pinned) && config.selectedTab === request.activeTab &&
