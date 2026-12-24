@@ -1,11 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions } from '../model/contact-import.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
-import { reportNotice, stderrClass } from '../core/gwscli-notice.ts';
+import { readGwscli, type GwscliReadLimits } from '../core/gwscli-read.ts';
 import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest, manualOutputLocation } from '../core/lib.ts';
 
 interface RefreshRequest {
@@ -19,8 +18,7 @@ interface RefreshRequest {
   budget: { maxCalls: number; timeoutMs: number; maxBytes: number };
   saved: Omit<ContactImportOptions, 'input' | 'googlePeopleFile' | 'sheetFile' | 'reviewedSheetFile' | 'output' | 'contactsExportedAt'>;
 }
-interface ExecuteLimits { timeoutMs: number; maxBytes: number }
-type Execute = (args: string[], limits: ExecuteLimits) => Buffer;
+type Execute = (args: string[], limits: GwscliReadLimits) => Buffer;
 type PublishDashboard = (options: ContactImportOptions) => void;
 const MAX_BYTES = 10 * 1024 * 1024;
 const GRID_FIELDS = ['sheets.properties.title', 'sheets.data.startRow', 'sheets.data.startColumn',
@@ -35,15 +33,11 @@ const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone',
   'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile', 'messagesMemberLinksFile',
   'messagesIdentitiesFile', 'friendshipTagCatalogueFile', 'friendshipTagProposalsFile', 'reviewEditsFile'];
 
-function executeGwscli(args: string[], limits: ExecuteLimits): Buffer {
-  const result = spawnSync('gwscli', args, { shell: false, windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'], timeout: limits.timeoutMs, maxBuffer: limits.maxBytes,
-    env: { ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' } });
-  requireValue(!result.error && result.status === 0 && result.signal === null,
-    'Official gwscli read failed; inspect authentication/schema locally. No setup or retry was attempted.', 'sheet_read_failed');
-  // A clean exit may still print a token-refresh notice; only its class is shown, and the caller validates the JSON.
-  if (result.stderr.length > 0) reportNotice(stderrClass(result.stderr.toString()));
-  return result.stdout;
+function executeGwscli(args: string[], limits: GwscliReadLimits): Buffer {
+  return readGwscli('gwscli', args, limits, {
+    message: 'Official gwscli read failed; inspect authentication/schema locally. No setup or retry was attempted.',
+    code: 'sheet_read_failed',
+  });
 }
 
 function validateRequest(value: RefreshRequest) {

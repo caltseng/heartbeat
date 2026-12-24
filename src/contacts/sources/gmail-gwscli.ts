@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { CollectionError, array, object, text, instant, requireValue, hash, isDigest, decodeJSON, readPrivateFile, errorCode,
   manualOutputLocation, persistText, openLock, releaseLock, runCLI, flagPairs, readPrivateJSON } from '../core/lib.ts';
 import { emailKey } from '../core/identity.ts';
-import { reportNotice, stderrClass, type Notice } from '../core/gwscli-notice.ts';
+import type { Notice } from '../core/gwscli-notice.ts';
+import { readGwscli } from '../core/gwscli-read.ts';
 import type { GmailRow, GmailSource, GmailNativeExclusion, GmailNativeProvenance } from './gmail-metadata.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { readGmailSnapshots } from './gmail-snapshots.ts';
@@ -156,16 +156,11 @@ function contentFieldsIn(value: unknown): boolean {
   return Object.entries(value).some(([key, item]) => CONTENT_FIELDS.includes(key) || contentFieldsIn(item));
 }
 
-export function executeGwscli(executable: string, notice: Notice = reportNotice): Execute {
-  return (args, limits) => {
-    const result = spawnSync(executable, args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: limits.timeoutMs, maxBuffer: limits.maxBytes, env: { ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' } });
-    requireValue(!result.error && result.status === 0 && result.signal === null,
-      `Official gwscli ${args[1]} failed; inspect authentication locally. Rerun the same command to resume.`, 'gwscli_failed');
-    // Every Gmail call is a read; callers validate the JSON.
-    if (result.stderr.length > 0) notice(stderrClass(result.stderr.toString()));
-    return result.stdout;
-  };
+export function executeGwscli(executable: string, notice?: Notice): Execute {
+  return (args, limits) => readGwscli(executable, args, limits, {
+    message: `Official gwscli ${args[1]} failed; inspect authentication locally. Rerun the same command to resume.`,
+    code: 'gwscli_failed',
+  }, notice);
 }
 
 // Participants of the up-to-five messages a THREAD_VIEW_METADATA_ONLY search shows for a thread; IDs-only pages show none.

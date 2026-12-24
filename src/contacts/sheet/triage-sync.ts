@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
@@ -25,7 +25,8 @@ import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMerg
 import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
 import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
-import { reportNotice, stderrClass, type Notice } from '../core/gwscli-notice.ts';
+import type { Notice } from '../core/gwscli-notice.ts';
+import { readGwscli, type GwscliReadLimits } from '../core/gwscli-read.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
@@ -77,15 +78,8 @@ function hasDefaultBasis(change: Change, tags: string[], beforeWrite = false): b
 
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
-// Reads and help probes only; a clean exit may carry a token-refresh notice, reported by class alone.
-export function executeGwscli(executable: string, args: string[], limits: { timeoutMs: number; maxBytes: number },
-  notice: Notice = reportNotice): Buffer {
-  const result = spawnSync(executable, args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: limits.timeoutMs, maxBuffer: limits.maxBytes, env: cliEnv() });
-  requireValue(!result.error && result.status === 0 && result.signal === null,
-    'Official gwscli call failed.', 'gwscli_failed');
-  if (result.stderr.length > 0) notice(stderrClass(result.stderr.toString()));
-  return result.stdout;
+export function executeGwscli(executable: string, args: string[], limits: GwscliReadLimits, notice?: Notice): Buffer {
+  return readGwscli(executable, args, limits, { message: 'Official gwscli call failed.', code: 'gwscli_failed' }, notice);
 }
 
 // Writes never prompt: gwscli gets no input, so a write it would ask about fails instead of waiting in a terminal. The owner
