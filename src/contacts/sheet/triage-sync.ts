@@ -15,7 +15,7 @@ import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
   EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
-import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
+import { planFriendshipTags, friendshipTagReadback, sameTags, columnName } from './friendship-tags.ts';
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
   type HelperSecrets } from './helper-auth.ts';
@@ -196,8 +196,6 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
   });
 }
 
-const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, index) => tag === b[index]);
-
 interface CurrentRow { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean; enteredStatus: EnteredCell }
 
 // Current explicit tags and status cell for each stable Contact ID in a fresh read.
@@ -228,12 +226,6 @@ const matchesStatus = (row: CurrentRow, faith: StatusChange) => row.statusColumn
 const guardedBaseline = (row: CurrentRow, faith: StatusChange) => faith.restoreBlank ?
   row.status === true && row.enteredStatus === true :
   row.status === '' && (row.enteredStatus === null || row.enteredStatus === '');
-
-function columnName(index: number): string {
-  let name = '';
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
-  return name;
-}
 
 const plannedWidth = (plan: ReturnType<typeof planFriendshipTags>) =>
   Math.max(plan.columnIndex ?? -1, plan.christianStatus?.columnIndex ?? -1) + 1;
