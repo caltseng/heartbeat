@@ -2,6 +2,7 @@ export const WORKSPACE_STYLE = `
 :root{--bg:#f7f3ec;--surface:#fffdf9;--sunken:#f4efe6;--line:#e9e1d3;--line-soft:#f1ebe1;
 --text:#1f2a29;--text-2:#3b4644;--fg:var(--text);--muted:#676c66;--accent:#2f5d50;--accent-hover:#284f44;
 --accent-soft:#e4eee8;--accent-line:#cfe0d6;--warm:#e0953a;--warm-soft:#faecd9;--count:#efe8dc;
+--warm-text:#78431b;--warm-icon:#9a531c;
 --font:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;--text-display:24px;--text-title:20px;--text-heading:16px;
 --text-body:14px;--text-small:12.5px;--text-caption:11px;--leading-body:1.5;--leading-small:1.4;--leading-heading:1.25;
 --space-1:4px;--space-2:6px;--space-3:12px;--space-grid:14px;--space-card:16px;--space-section:24px;--space-edge:28px;
@@ -12,7 +13,8 @@ export const WORKSPACE_STYLE = `
 @media(prefers-color-scheme:dark){
 :root{color-scheme:dark;--bg:#211f1b;--surface:#2a2722;--sunken:#343029;--line:#625746;--line-soft:#443c31;
 --text:#f4efe6;--text-2:#e2dacd;--muted:#c0b6a7;--accent:#a8d6c1;--accent-hover:#c2e8d6;--on-accent:#172e25;
---accent-soft:#30493e;--accent-line:#526f60;--warm:#edb061;--warm-soft:#463520;--count:#433b30;--sidebar-surface:#26231e}}
+--accent-soft:#30493e;--accent-line:#526f60;--warm:#edb061;--warm-soft:#463520;--count:#433b30;--sidebar-surface:#26231e;
+--warm-text:#f0c38a;--warm-icon:var(--warm-text)}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:var(--text-body)/var(--leading-body) var(--font);
 display:grid;grid-template-columns:var(--sidebar-width) minmax(0,1fr);min-height:100vh}
@@ -228,7 +230,7 @@ border-radius:var(--radius-pill);background:var(--count);color:var(--accent)}
 .ui-tile{display:flex;align-items:center;gap:var(--space-3);color:var(--text);text-decoration:none}
 .ui-tile:hover,.ui-tile:active{background:var(--sunken)}.ui-tile>span:nth-child(2){flex:1;min-width:0}
 .ui-tile-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:var(--radius-button);background:var(--accent-soft);color:var(--accent)}
-.ui-tile-warm .ui-tile-icon{background:var(--warm-soft);color:#9a531c}
+.ui-tile-warm .ui-tile-icon{background:var(--warm-soft);color:var(--warm-icon)}
 .ui-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .ui-toggle{display:inline-flex;align-items:center;gap:var(--space-2);min-height:var(--control);padding:0 var(--space-3);border:1px solid var(--line);
 border-radius:var(--radius-pill);background:var(--surface);color:var(--text-2);font-weight:600;white-space:nowrap;transition:background var(--motion) ease-out}
