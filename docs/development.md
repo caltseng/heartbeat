@@ -16,11 +16,12 @@ npm run ci
 - `scripts/check-types.ts` caps implicit-any and wide exported signatures project-wide.
   Lower caps as counts drop; never raise them. Keep `STRICT_FILES` current and
   implicit-any-free. Validate parsed input shape and privacy at runtime.
-- `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
-  `--test-name-pattern` and `--shard`. Windows full CI needs all shards; local CI
-  is unsharded. The three-shard run starts Link people, Connections, and
-  Friendship tags on separate shards to spread the longest browser work.
-  Use hosted timings before changing that order. Keep helpers outside test patterns.
+- `scripts/test.ts` discovers `*.test.ts`; options: `--test-name-pattern`, `--shard`.
+  Local CI is unsharded. Link people, Connections, and Friendship tags lead the
+  three required Windows shards; check hosted timings before reordering.
+- The [quarantine registry](../.github/quarantine.json) takes `{ "test": "src/example.test.ts",
+  "item": "<Phalanx ID>" }` entries in `quarantined`. Use exact repo-relative paths.
+  The runner reports listed files without loading them; `[]` changes nothing.
 - `scripts/docs.test.ts` checks Owner rules, budgets, script index and links.
   Link [privacy.md](privacy.md) instead of duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, not live endpoints, accounts, devices or
@@ -38,9 +39,8 @@ npm run ci
   Use `runBrowserChecks(t)` for named boolean checks and `finishBrowserCheck(checks)` to finish.
   For settled layout in dump-DOM fixtures, finish decorative animations explicitly:
   the virtual time budget does not guarantee iframe animation frames.
-- CI runs four test files at once, then `*.latency.test.ts` files alone. Their browser
-  latency budgets may re-measure a missed sample on a fresh page (at most five). Keep
-  budgets; log samples.
+- CI runs four files at once (browser tests first), then `*.latency.test.ts` files
+  alone. Keep budgets and log samples; retry misses on fresh pages (at most five).
 - Use trusted DevTools input throughout cumulative layout-shift checks. DOM clicks
   and synthetic key events do not renew Chromium's recent-input window.
 - Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
@@ -62,13 +62,6 @@ node --import tsx scripts\browser-startup.ts
 If Chrome starts, retry with it. On busy hosts, set `$env:HEARTBEAT_TEST_SERIAL = '1'`
 for serial CI without skips. Distinguish launch/capture from teardown; retain
 privacy and CI gates.
-
-The [quarantine registry](../.github/quarantine.json) uses `quarantined` entries with a
-`test` path (for example, `src/contacts/example.test.ts`, relative to the repository root,
-with forward slashes) and the Phalanx `item` ID. Quarantine applies to whole test files,
-not individual cases. The runner reports each selected quarantined file and its item ID
-without loading it, for local runs and CI on any platform. An empty list leaves test
-selection and reporting unchanged.
 
 ## README screenshots
 

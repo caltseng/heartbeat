@@ -29,7 +29,11 @@ for (const entry of registry.quarantined as unknown[]) {
       !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Invalid quarantined test path in ${registryPath}: ${entry.test}`);
   }
-  quarantine.set(file, `quarantined: ${entry.test} (Phalanx item ${entry.item})`);
+  const canonical = fs.realpathSync.native(file);
+  if (path.relative(fs.realpathSync.native(root), canonical).split(path.sep).join('/') !== entry.test) {
+    throw new Error(`Use the canonical quarantined test path in ${registryPath}: ${entry.test}`);
+  }
+  quarantine.set(canonical, `quarantined: ${entry.test} (Phalanx item ${entry.item})`);
 }
 
 const args = process.argv.slice(2);
@@ -48,7 +52,12 @@ for (let index = 0; index < options.length; index++) {
 if (directories.length === 0) directories.push('scripts', 'src');
 const selected = directories.flatMap(tests);
 if (selected.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
-const discovered = selected.filter(file => !quarantine.has(file));
+const quarantinedMessages = new Set<string>();
+const discovered = quarantine.size ? selected.filter(file => {
+  const message = quarantine.get(fs.realpathSync.native(file));
+  if (message) quarantinedMessages.add(message);
+  return !message;
+}) : selected;
 let shard: { index: number; total: number } | undefined;
 if (shardSetting !== undefined) {
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSetting);
@@ -84,9 +93,8 @@ const SUMMARY = new Set(['tests', 'suites', 'pass', 'fail', 'cancelled', 'skippe
 async function* phases() {
   const totals = new Map<string, number>();
   let planned = 0, numbered = 0;
-  for (const file of selected) {
-    const message = quarantine.get(file);
-    if (message) yield { type: 'test:diagnostic', data: { nesting: 0, message } };
+  for (const message of quarantinedMessages) {
+    yield { type: 'test:diagnostic', data: { nesting: 0, message } };
   }
   for (const phase of [{ files, shard, concurrency: process.env.HEARTBEAT_TEST_SERIAL === '1' ? 1 : 4 },
     { files: latencyFiles, concurrency: 1 }]) {

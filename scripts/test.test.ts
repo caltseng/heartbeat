@@ -103,7 +103,8 @@ test('test runner reports quarantined files without loading them or skipping oth
   fs.writeFileSync(path.join(source, 'flaky.latency.test.ts'), "throw new Error('quarantined file was loaded');");
   fs.writeFileSync(path.join(source, 'active.test.ts'), "require('node:test').test('active case', () => {});");
 
-  const result = tsx([runner, source]);
+  const alternateCase = path.join(directory, 'SRC');
+  const result = tsx([runner, fs.existsSync(alternateCase) ? alternateCase : source]);
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   assert.match(result.stdout, /# quarantined: src\/flaky\.latency\.test\.ts \(Phalanx item synthetic-item\)/);
