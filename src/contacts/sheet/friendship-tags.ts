@@ -40,9 +40,9 @@ interface TagPlan {
 function isStatusCell(value: unknown): value is StatusCell {
   return value === '' || typeof value === 'boolean' || value !== null && isLegacyChristianStatus(value);
 }
-const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, index) => tag === b[index]);
+export const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, index) => tag === b[index]);
 const cellText = (cell: unknown) => cell === undefined || cell === null ? '' : typeof cell === 'string' ? cell : JSON.stringify(cell);
-function columnName(index: number): string {
+export function columnName(index: number): string {
   let name = '';
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
   return name;
