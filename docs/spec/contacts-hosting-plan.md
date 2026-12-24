@@ -1,8 +1,8 @@
 # Heartbeat hosting plan
 
-**Plan only; not approved for execution.** [Privacy policy](docs/privacy.md),
-the [local-only decision](docs/decisions.md#local-contacts-and-dashboard-direction-2026-11-26),
-and the [store contract](docs/spec/contacts-store-spec.md) remain in force.
+**Plan only; not approved for execution.** [Privacy policy](../privacy.md),
+the [local-only decision](../decisions.md#local-contacts-and-dashboard-direction-2026-11-26),
+and the [store contract](contacts-store-spec.md) remain in force.
 The existing curated Sheet is not approval to publish anything from the local store.
 
 ## Goals and boundaries
@@ -13,8 +13,8 @@ off is optional and requires its own source approval. No public or multi-user
 product, sending, message bodies, attachments, or raw exports. **Raw exports
 are never hosted, even encrypted.**
 
-Start with the [current authority split](docs/architecture.md#synthetic-sqlite-foundation).
-See the [saved-data inventory](docs/spec/contacts-data-schema.md) for current
+Start with the [current authority split](../architecture.md#synthetic-sqlite-foundation).
+See the [saved-data inventory](contacts-data-schema.md) for current
 schemas and retention. These are planning estimates, not counts from private data.
 
 | Data | Order of magnitude and writes | Integrity and sensitivity |

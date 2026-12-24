@@ -65,5 +65,5 @@ storage names.
 | CONTACTS-031 | [Local workflow](../architecture.md#local-configuration-and-versioned-file-handoffs) |
 | CONTACTS-032 | [Source operations](contacts-source-operations.md) |
 
-Future hosting options are in the [hosting plan](../../contacts-hosting-plan.md);
+Future hosting options are in the [hosting plan](contacts-hosting-plan.md);
 it does not authorize execution.
