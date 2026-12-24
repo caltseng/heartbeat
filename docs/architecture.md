@@ -116,7 +116,8 @@ Ignored `.private/contacts/` is synthetic-only.
 
 ## Synthetic SQLite foundation
 
-Sheet owns curated facts; SQLite owns evidence, reviewed bindings and decisions.
+The Sheet owns the canonical directory; SQLite owns evidence, reviewed bindings
+and decisions.
 Stage pinned `heartbeat-original-<sha256>.json`; only active reconciled identities
 bind. `BEGIN IMMEDIATE` serializes writers; WAL readers see committed generations.
 
@@ -138,9 +139,11 @@ and rich client read-back, not just preflight.
 ## Local configuration and versioned file handoffs
 
 Keep [pinned handoffs and exit semantics](spec/contacts-technical-spec.md#local-execution-and-interpretation)
-private and command-local. Store `curated.json` and its lock/temporaries in
-a curated subdirectory or sibling outside the purge inventory. Use fresh report
-and graph generations. `graph.svg` is reserved, not emitted.
+private and command-local. The separate [synthetic curation overlay](spec/contacts-curated-records.md)
+keeps groups, notes, confirmed connections and elapsed-day rhythms in local
+`curated.json`. Store it and its lock/temporaries in a curated subdirectory or
+sibling outside the purge inventory. Use fresh report and graph generations.
+`graph.svg` is reserved, not emitted.
 
 ## Failure and recovery
 

@@ -13,9 +13,9 @@ decision when its tradeoff changes and never restate a spec or list PRs.
 [preview contract](spec/contacts-preview.md) and
 [policy boundary](privacy.md#approved-local-contacts-and-dashboard-design).
 
-Choose local JSON over Google for curated relationships so source changes
-cannot erase notes or history. One owner-invoked refresh, not continuous sync,
-keeps collection intentional.
+Superseded for the canonical directory: the [Sheet owns people, households and tags](architecture.md#end-to-end-data-flow); the synthetic `contacts:curate` overlay still uses local JSON.
+
+One owner-invoked refresh, not continuous sync, keeps collection intentional.
 
 Official `gwscli` Personal-mode search cannot enumerate a complete People
 directory. Community `gws` remains the owner-approved future full People
