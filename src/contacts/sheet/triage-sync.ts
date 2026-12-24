@@ -79,7 +79,7 @@ function hasDefaultBasis(change: Change, tags: string[], beforeWrite = false): b
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
 export function executeGwscli(executable: string, args: string[], limits: GwscliReadLimits, notice?: Notice): Buffer {
-  return readGwscli(executable, args, limits, 'Official gwscli call failed.', 'gwscli_failed', notice);
+  return readGwscli(executable, args, limits, { message: 'Official gwscli call failed.', code: 'gwscli_failed' }, notice);
 }
 
 // Writes never prompt: gwscli gets no input, so a write it would ask about fails instead of waiting in a terminal. The owner

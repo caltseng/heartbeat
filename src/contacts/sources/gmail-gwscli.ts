@@ -157,8 +157,10 @@ function contentFieldsIn(value: unknown): boolean {
 }
 
 export function executeGwscli(executable: string, notice?: Notice): Execute {
-  return (args, limits) => readGwscli(executable, args, limits,
-    `Official gwscli ${args[1]} failed; inspect authentication locally. Rerun the same command to resume.`, 'gwscli_failed', notice);
+  return (args, limits) => readGwscli(executable, args, limits, {
+    message: `Official gwscli ${args[1]} failed; inspect authentication locally. Rerun the same command to resume.`,
+    code: 'gwscli_failed',
+  }, notice);
 }
 
 // Participants of the up-to-five messages a THREAD_VIEW_METADATA_ONLY search shows for a thread; IDs-only pages show none.

@@ -34,8 +34,10 @@ const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone',
   'messagesIdentitiesFile', 'friendshipTagCatalogueFile', 'friendshipTagProposalsFile', 'reviewEditsFile'];
 
 function executeGwscli(args: string[], limits: GwscliReadLimits): Buffer {
-  return readGwscli('gwscli', args, limits,
-    'Official gwscli read failed; inspect authentication/schema locally. No setup or retry was attempted.', 'sheet_read_failed');
+  return readGwscli('gwscli', args, limits, {
+    message: 'Official gwscli read failed; inspect authentication/schema locally. No setup or retry was attempted.',
+    code: 'sheet_read_failed',
+  });
 }
 
 function validateRequest(value: RefreshRequest) {
