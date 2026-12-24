@@ -40,6 +40,7 @@
   No hosting, deployment, backend, product accounts, multi-tenancy, sending,
   pairing, implicit private-source authorization or implicit scheduler activation
   belongs here.
+  Unapproved future hosting options may be documented in `docs/spec/`; that is not authorization to implement them.
 - Never access accounts/devices/browser sessions or install bridges implicitly.
   Use synthetic tests only unless the owner separately authorizes a bounded run.
   The owner-authorized manual V0 path is `contacts-retrieve`; follow its

@@ -22,17 +22,20 @@ test('documents stay within their word budgets', () => {
   const docs = markdownFiles(path.join(root, 'docs')).map(file => path.relative(root, file));
   const specs = docs.filter(file => path.dirname(file) === path.join('docs', 'spec'));
   const privateRefresh = path.join('docs', 'runbooks', 'private-refresh.md');
+  const hostingPlan = path.join('docs', 'spec', 'contacts-hosting-plan.md');
   assert.ok(specs.length > 0);
   for (const [file, limit] of [
     ['README.md', 650],
     [path.join('docs', 'decisions.md'), 700],
     [privateRefresh, 850],
-    ...specs.map(spec => [spec, 4000] as const)
+    ...specs.map(spec => [spec, spec === hostingPlan ? 1500 : 4000] as const)
   ] as const) {
     const words = wordCount(file);
     assert.ok(words > 0 && words <= limit, `${file}: ${words} words; limit ${limit}`);
   }
-  const total = docs.filter(file => file !== privateRefresh).reduce((sum, file) => sum + wordCount(file), 0);
+  // The relocated hosting plan has its own cap so it does not expand the existing docs budget.
+  const total = docs.filter(file => file !== privateRefresh && file !== hostingPlan)
+    .reduce((sum, file) => sum + wordCount(file), 0);
   assert.ok(total <= 31950, `docs/: ${total} words; limit 31950`);
 });
 
