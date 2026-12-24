@@ -27,7 +27,7 @@ interface OtherUser { nativeId: string; name: string | null }
 interface SavedFolder { roster?: Roster; otherUser?: OtherUser; messages?: MessageMetadata[];
   avatars?: { id: string; urls: string[] }[]; groupImages?: string[] }
 interface NameCandidate { name: string; at: string | null; thread: string }
-export interface GroupMeShard { name: string; location: ShardLocation;
+interface GroupMeShard { name: string; location: ShardLocation;
   shard: Omit<Shard, 'messages'> & { messages: MessageMetadata[] }; groupName?: string; groupImage?: string }
 
 function groupMeId(value: unknown, shape: NativeShape, field: string): string | null {

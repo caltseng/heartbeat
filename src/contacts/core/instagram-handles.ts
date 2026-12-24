@@ -106,5 +106,4 @@ function instagramHandleText(match: HandleMatch): string {
   }
 }
 
-export type { HandleMatch };
 export { instagramHandle, instagramHandleGivenName, instagramHandleMatch, instagramHandleText, instagramPairNames };

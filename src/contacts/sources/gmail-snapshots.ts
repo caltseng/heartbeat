@@ -236,5 +236,5 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
 }
 
 export { gmailSnapshotFiles, gmailCoverageSummary, mergeGmailSources, readPreviousGmailCoverage, parseGmailRemoval,
-  gmailCoverageComparison, requireGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_REMOVALS, GMAIL_COVERAGE_FILE };
-export type { GmailCoverageSummary, GmailRemoval };
+  gmailCoverageComparison, requireGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
+export type { GmailRemoval };

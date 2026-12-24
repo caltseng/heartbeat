@@ -518,5 +518,5 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
-export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeTakeoutGmailRows };
-export type { AddressNameSource, GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };
+export { readGmailMetadata, readGmailNames, gmailAddressNames, parseGmailMailboxes, mergeTakeoutGmailRows };
+export type { GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };

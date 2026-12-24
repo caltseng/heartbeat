@@ -1097,7 +1097,7 @@ function requireUniqueMuseKeys(bytes: Buffer) {
 }
 
 // WhatsApp reports need their original bytes so duplicate keys cannot hide behind JSON.parse.
-export function parseMuseRecency(value: unknown, dataClass: string, originalBytes?: Buffer): MuseRecency {
+function parseMuseRecency(value: unknown, dataClass: string, originalBytes?: Buffer): MuseRecency {
   if (value && typeof value === 'object' && !Array.isArray(value) &&
     (value as Record<string, unknown>).kind === 'muse-selected-sourceReply-evidence') {
     return validateNativeMuseEvidence(value, dataClass);
@@ -1386,5 +1386,5 @@ class LineageCounter {
   keys(): string[] { return [...this.sets.keys()]; }
 }
 
-export { LineageCounter, messageLineage, observedActivityDay, listActivityDay, threadActivityDays, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
-export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency, ObservationRunBudget };
+export { LineageCounter, messageLineage, observedActivityDay, listActivityDay, threadActivityDays, validateObservations, validateIncrementalBatch, mergeObservationBatches, readObservationBatches, readMuseRecency };
+export type { Observations, Observation, ObservationBatch, MuseRecency, ObservationRunBudget };

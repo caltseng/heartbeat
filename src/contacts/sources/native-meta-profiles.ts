@@ -5,7 +5,7 @@ export const FACEBOOK_ACCOUNTS_CENTER_PROFILE = 'facebook-accounts-center-v1';
 export const INSTAGRAM_PROFILE = 'instagram-accounts-center-v1';
 export const GROUPME_PROFILE = 'groupme-export-v1';
 
-export const META_PROFILES = {
+const META_PROFILES = {
   'messenger-secure-storage-v1': { platform: 'messenger', status: 'candidate', version: '1' },
   [INSTAGRAM_PROFILE]: { platform: 'instagram', status: 'candidate', version: '1' },
   [FACEBOOK_ACCOUNTS_CENTER_PROFILE]: { platform: 'messenger', status: 'candidate', version: '1' }
@@ -15,8 +15,7 @@ export const NATIVE_PROFILES = {
   ...META_PROFILES,
   [GROUPME_PROFILE]: { platform: 'groupme', status: 'candidate', version: '1' }
 } as const;
-export type MetaProfile = keyof typeof META_PROFILES;
-export type MetaPlatform = typeof META_PROFILES[MetaProfile]['platform'];
+type MetaProfile = keyof typeof META_PROFILES;
 export type NativeProfile = keyof typeof NATIVE_PROFILES;
 export type Classification = 'direct' | 'group' | 'unknown';
 export type Direction = 'incoming' | 'outgoing' | 'unknown';
@@ -49,7 +48,7 @@ export function matchesMetaMember(sender: Member, member: Member): boolean {
   return name !== null && name === metaIdentityName(member);
 }
 
-export function metaChatKind(shard: Shard, self: (member: Member) => boolean,
+function metaChatKind(shard: Shard, self: (member: Member) => boolean,
   title: unknown, joinable: unknown): Classification {
   const namedIds = new Set(shard.roster.filter(member => member.nativeId !== null).map(metaIdentityName));
   const distinct = new Set(shard.roster.flatMap(member => {

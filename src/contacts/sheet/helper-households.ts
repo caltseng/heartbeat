@@ -6,12 +6,11 @@ import type { SavedCell } from './helper-saves.ts';
 // Household editing from the shared side panel. Names and notes live in the households tab; membership lives in the
 // selected tab's Household (review) column, which holds a household ID. Every edit is planned against a fresh read, checked
 // against what the panel showed, written as exact cells and read back.
-export { HOUSEHOLD_REVIEW_COLUMN };
-export const HOUSEHOLD_COLUMNS = ['household_id', 'label', 'notes'] as const;
+const HOUSEHOLD_COLUMNS = ['household_id', 'label', 'notes'] as const;
 export const HOUSEHOLDS_RANGE = `'${HOUSEHOLDS_TAB}'!A1:Z1001`;
 const MAX_NAME = 120, MAX_NOTES = 2000, MAX_MEMBERS = 50, HOUSEHOLD_ROWS = 1001, HOUSEHOLD_COLUMNS_MAX = 26;
 
-export interface Household { id: string; name: string; notes: string; members: string[] }
+interface Household { id: string; name: string; notes: string; members: string[] }
 export interface HouseholdEdit {
   householdId: string | null; name: string; notes: string; members: string[];
   // What the panel showed; a different fresh read is a conflict, never overwritten.
@@ -122,7 +121,7 @@ const sameHousehold = (a: { name: string; notes: string; members: string[] }, b:
 export const plainHousehold = (household: Household): Household =>
   ({ id: household.id, name: household.name, notes: household.notes, members: household.members });
 
-export type HouseholdPlan =
+type HouseholdPlan =
   | { kind: 'conflict'; message: string; current: Household | null }
   | { kind: 'unchanged'; household: Household }
   | { kind: 'write'; householdId: string; addSheet: { sheetId: number; title: string } | null; cells: SavedCell[];

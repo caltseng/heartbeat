@@ -351,4 +351,4 @@ padding:var(--space-3) var(--space-card);background:var(--warm-soft);border:1px 
 @media (max-width:899px){.edit-store-actions{width:100%}.edit-store-actions .ui-button{flex:1 1 auto;justify-content:center}}`;
 
 export { createEditStoreClient, EDIT_STORE_SCRIPT, EDIT_STORE_STYLE };
-export type { EditStoreEnvironment, EditStoreView };
+export type { EditStoreView };

@@ -79,7 +79,7 @@ export function isDirectoryText(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= 500 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
-export function label(value: unknown): string | null {
+function label(value: unknown): string | null {
   if (value === null || value === '') return null;
   sheetGuard(isDirectoryText(value), 'Expected plain Sheet text.');
   return value;

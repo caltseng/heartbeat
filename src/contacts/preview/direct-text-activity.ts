@@ -31,4 +31,3 @@ function directTextActivity(snapshot: ContactSnapshot, graph: Pick<ConnectionMod
 }
 
 export { directTextActivity };
-export type { DirectActivity };

@@ -244,7 +244,7 @@ function validateProvenance(value: unknown, type: string) {
   }
 }
 
-export const legacyAccountId = (platform: string, account: string) => `legacy-account-${hashJSON([platform, account])}`;
+const legacyAccountId = (platform: string, account: string) => `legacy-account-${hashJSON([platform, account])}`;
 export const legacyIdentityId = (key: string) => `legacy-identity-${hashJSON(key)}`;
 const threadId = (digest: string, key: string) => `legacy-thread-${hashJSON([digest, key])}`;
 const observationId = (digest: string, key: string, revision: string) => `legacy-observation-${hashJSON([digest, key, revision])}`;

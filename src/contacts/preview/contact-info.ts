@@ -31,7 +31,7 @@ export function savedPostal(contact: PreviewContact): string[] {
 // The compact form travels in every workspace page: [methods as [0 email | 1 phone, value, link target when it differs
 // (null when the value can't be used)], postal addresses]. The page builds the Email, Text and Call links from the target.
 type PackedMethod = [0 | 1, string] | [0 | 1, string, string | null];
-export type PackedContactInfo = [PackedMethod[], string[]];
+type PackedContactInfo = [PackedMethod[], string[]];
 export function packContactInfo(contact: PreviewContact): PackedContactInfo {
   return [savedMethods(contact.addresses).map((method): PackedMethod => {
     const type = method.type === 'email' ? 0 : 1, href = method.links[0]?.href;

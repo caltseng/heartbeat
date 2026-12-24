@@ -3,7 +3,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import { memberChatActivity } from '../model/connection-identity.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 
-export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; exactName?: true; sourceLocalDay?: true }
+interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; exactName?: true; sourceLocalDay?: true }
 export interface GroupContactDate extends ContactDate { groupName?: string | null; email?: true }
 
 // One line naming the newest contact in any chat, group or email. Serialized into page scripts, so it stays self-contained.

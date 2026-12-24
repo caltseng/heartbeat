@@ -539,4 +539,4 @@ export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, re
   latestReachOutGroup, reachOutRecency, reachOutRhythm, reachOutTie, reachOutReason,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag, rawPhoneLabel, SHOW_NUMBERS_KEY };
 export { contactMethods };
-export type { ReachOutData, ReachOutDisplay, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };
+export type { ReachOutData, ReachOutDisplay, ReachOutCandidate, ReachOutMember };

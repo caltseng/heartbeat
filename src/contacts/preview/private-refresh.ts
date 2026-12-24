@@ -56,7 +56,7 @@ function implementationDigest() {
 }
 
 // Bounds recorded verbatim in docs/privacy.md; MB are decimal so a borderline run fails closed.
-export const STANDING_BOUNDS = { sheetCalls: 8, sheetRows: 5000, sheetColumns: 500, sheetBytes: 10_000_000,
+const STANDING_BOUNDS = { sheetCalls: 8, sheetRows: 5000, sheetColumns: 500, sheetBytes: 10_000_000,
   savedFiles: 256, savedBytes: 256_000_000 } as const;
 const STANDING_RECORD = ['## Standing owner approval for routine bounded runs',
   '| Contact Sheet reads | Via `gwscli`: 8 calls, 5,000 rows, 500 columns, 10 MB. |',

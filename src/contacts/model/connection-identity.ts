@@ -39,10 +39,6 @@ export function memberChatActivity(chat: GraphChat, member: string, snapshot = c
   return best;
 }
 
-export function memberChatLatest(chat: GraphChat, member: string): string | null {
-  return memberChatActivity(chat, member)?.at ?? null;
-}
-
 function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?: string) {
   if (member.source === 'gmail') return hashJSON(['gmail', 'address', member.address]);
   if (member.source === 'groupme') return hashJSON(['groupme', 'account', member.userId]);

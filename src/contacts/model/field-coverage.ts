@@ -663,5 +663,5 @@ function fieldCoverageDetails(rows: readonly SourceFieldCoverage[]): string {
   }).join('')}</tbody></table>`).join('');
 }
 
-export { CRITICAL, FIELDS, SOURCES, fieldCoverage, fieldCoverageDetails, parseCriticalFieldExclusion, requireFieldCoverage };
-export type { CoverageField, CoverageSource, CriticalFieldExclusion, FieldCoverageInput, FieldCoverageReport, LatestActivityConsistency, SourceFieldCoverage };
+export { fieldCoverage, fieldCoverageDetails, parseCriticalFieldExclusion, requireFieldCoverage };
+export type { CoverageField, CoverageSource, CriticalFieldExclusion, FieldCoverageInput, FieldCoverageReport, SourceFieldCoverage };

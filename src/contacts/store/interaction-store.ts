@@ -28,9 +28,9 @@ export interface StoreMetadata {
   privatePolicyVersion: number;
 }
 
-export type ScopeKind = 'directory' | 'account' | 'import' | 'decision' | 'generation';
+type ScopeKind = 'directory' | 'account' | 'import' | 'decision' | 'generation';
 
-export interface ArtifactReceipt extends Retention {
+interface ArtifactReceipt extends Retention {
   id: string;
   scopeId: string;
   accountId?: string;
@@ -47,7 +47,7 @@ export interface StoreTransaction {
   prepare: Database.Database['prepare'];
 }
 
-export function requireCanonicalInstant(value: string): void {
+function requireCanonicalInstant(value: string): void {
   requireValue(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) &&
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value,
   'Expected a canonical UTC instant.', 'invalid_store_time');

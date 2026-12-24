@@ -2,17 +2,17 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 // Lists, cards and the chart show 96 px avatars and Quick tag a 192 px portrait; full photos stay for explicit opening.
-export const THUMBNAIL_EDGES = [96, 192] as const;
+const THUMBNAIL_EDGES = [96, 192] as const;
 // Small portraits are already cheap, so they keep their single file.
 export const MIN_THUMBNAIL_SOURCE_BYTES = 24 * 1024;
 const BATCH_BYTES = 32 * 1024 * 1024;
 const TIMEOUT = 120_000;
 
-export interface PhotoThumbnail { file: string; bytes: Buffer }
-export type PhotoThumbnails = ReadonlyMap<string, { small: PhotoThumbnail; large: PhotoThumbnail }>;
-export type Thumbnailer = (sources: readonly Buffer[]) => (readonly [Buffer, Buffer] | null)[];
+interface PhotoThumbnail { file: string; bytes: Buffer }
+type PhotoThumbnails = ReadonlyMap<string, { small: PhotoThumbnail; large: PhotoThumbnail }>;
+type Thumbnailer = (sources: readonly Buffer[]) => (readonly [Buffer, Buffer] | null)[];
 
-export const thumbnailFile = (file: string, edge: number) => file.replace(/\.(png|jpg|webp)$/, `.${edge}.jpg`);
+const thumbnailFile = (file: string, edge: number) => file.replace(/\.(png|jpg|webp)$/, `.${edge}.jpg`);
 
 // Center-cropped square JPEGs on a white background, one stdin line per source and one stdout line per result.
 const SCRIPT = `

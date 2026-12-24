@@ -40,7 +40,7 @@ interface LegacyPerson extends Omit<Person, 'isSelf'> {
   needsIndividualReview: boolean;
   unresolvedHousehold: boolean;
 }
-export interface LegacyPreview {
+interface LegacyPreview {
   binding: LegacyBinding;
   people: LegacyPerson[];
   households: DirectorySnapshot['households'];

@@ -143,7 +143,7 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
     '<button id="workspace-save-ack" class="ui-button" type="button" aria-describedby="workspace-save-warning" hidden>Acknowledge</button>' : ''}</div></header>`;
 }
 
-export const workspaceFind = () => `<button type="button" class="ui-button app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+const workspaceFind = () => `<button type="button" class="ui-button app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const workspaceHeadActions = () => `<div class="app-head-actions">${workspaceFind()}
 <button type="button" class="ui-icon-button ui-ghost" data-business-saves aria-label="Recent saves" title="Recent saves" hidden>${icon('clock')}</button></div>`;
 export const pageHeading = (title: string, subtitle: string) =>

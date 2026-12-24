@@ -152,4 +152,4 @@ function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T
 }
 
 export { readGooglePhotos, googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotos, matchGooglePhotosByAddress };
-export type { GooglePhotoSet, GooglePhoto };
+export type { GooglePhotoSet };

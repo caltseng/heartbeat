@@ -71,5 +71,5 @@ function readMessagesMemberLinks(file: string, dataClass: string): MessagesMembe
   return { ...validateMessagesMemberLinks(value, dataClass), ...input };
 }
 
-export { MEMBER_LINKS_KIND, memberEvidenceDigest, sheetSourceKey, slotKey, validateMessagesMemberLinks, readMessagesMemberLinks };
+export { MEMBER_LINKS_KIND, memberEvidenceDigest, validateMessagesMemberLinks, readMessagesMemberLinks };
 export type { MessagesMemberBinding, MessagesMemberLinks };

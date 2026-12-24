@@ -7,7 +7,7 @@ import { reportNotice, stderrClass, type Notice } from '../core/gwscli-notice.ts
 export const MAX_SHEET_BYTES = 10 * 1024 * 1024;
 const MAX_ROWS = 5002, MAX_COLUMNS = 500, MAX_COMMAND = 24000;
 export const gridDigest = (values: unknown[][]) => hashJSON(canonical(values));
-export function columnName(index: number) {
+function columnName(index: number) {
   let name = '';
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
   return name;

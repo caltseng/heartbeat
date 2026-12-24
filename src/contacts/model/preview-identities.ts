@@ -123,4 +123,3 @@ function namingCoverage(snapshot: ContactSnapshot, graph: ConnectionModel, revie
 }
 
 export { projectGooglePeople, exactContact, identityCandidates, namingCoverage };
-export type { IdentityCandidate };

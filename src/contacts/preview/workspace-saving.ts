@@ -154,4 +154,4 @@ if(resuming&&phase)window.parent.heartbeatSaving?.sheetState(phase,window,$('tag
 render();
 })();`;
 
-export { sheetDraftContacts, WORKSPACE_SAVING_SCRIPT };
+export { WORKSPACE_SAVING_SCRIPT };

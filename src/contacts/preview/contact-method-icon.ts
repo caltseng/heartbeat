@@ -23,7 +23,6 @@ function contactIcon(name: ContactMethod | 'Check' | 'Clock' | 'More'): SVGSVGEl
   return svg;
 }
 
-const contactMethodIcon: (method: ContactMethod) => SVGSVGElement = contactIcon;
 const CONTACT_METHOD_STYLE = '.contact-method-icon{flex:none;vertical-align:-3px;color:var(--text-2)}';
 
-export { contactIcon, contactMethodIcon, CONTACT_METHOD_STYLE };
+export { contactIcon, CONTACT_METHOD_STYLE };

@@ -10,7 +10,7 @@ import { legacyChatReviewKey, memberRef, metaChatMember, participantKey, reviewA
 import { participantApprovals } from '../model/participant-approvals.ts';
 import type { PeopleLinks, PhotoLinks, SelfLinks } from '../model/connection-types.ts';
 
-export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
+const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
 export const MAX_NATIVE_META_INPUTS = Object.keys(PROTECTED_PROFILES).length;
 const MAX_RECORDS = 20_000;
 export const MAX_NATIVE_META_INPUT_BYTES = 64 * 1024 * 1024;
@@ -268,7 +268,7 @@ const compatibleRoster = (a: NativeChat['participants'], b: NativeChat['particip
     other.id && other.id !== member.id && fullName(other.name) === fullName(member.name)));
 const localId = (id: string | null | undefined) => !id || id.startsWith('local-');
 
-export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
+interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
 type GraphRecord = GraphRecency['records'][number];
 type Peer = { source: GraphRecency; record: GraphRecord; others: NativeChat['participants']; ids: string | null; names: string | null };
 type PreserveSlot = (chat: Pick<GraphRecord, 'reportedChatId' | 'participants' | 'museReviewSlots'>, position: number) => boolean;

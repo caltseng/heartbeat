@@ -26,7 +26,7 @@ function capture(executable: string, args: string[]): string {
   return output.endsWith('\n') ? output : output + '\n';
 }
 
-export function refreshContract(executable: string, directory = GWSCLI_CONTRACT_DIR) {
+function refreshContract(executable: string, directory = GWSCLI_CONTRACT_DIR) {
   const files = new Map<string, string>([['version.txt', capture(executable, ['version'])]]);
   for (const [service, command] of GWSCLI_CONTRACT_COMMANDS) {
     const help = capture(executable, [service, command, '--help']);

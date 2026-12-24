@@ -21,7 +21,7 @@ export interface SeedRequest {
   review: MigrationReview;
   legacyCatalogue?: unknown;
 }
-export interface SeedReceipt {
+interface SeedReceipt {
   legacy: LegacyBinding;
   layout: SeedLayout;
   review: MigrationReview;
@@ -104,7 +104,7 @@ export function planCutoverV2(dataClass: unknown, adapter: SheetV2Adapter, seed:
   return { writes, digest: sheetDigest(['cutover-v2', seed, snapshot.sourceDigest, legacy.manifest.revision, writes]) };
 }
 
-export interface CutoverRequest {
+interface CutoverRequest {
   seed: SeedReceipt;
   selected: SheetAuthority;
   approval: ApprovedPlan;
@@ -174,7 +174,7 @@ export function refreshV2(dataClass: unknown, adapter: SheetV2Adapter, selected:
   }
 }
 
-export interface ViewRequest {
+interface ViewRequest {
   view: ViewTable;
   selected: Extract<SheetAuthority, { contract: 'v2' }>;
   readSelection: () => ActiveSheetSelection | null;

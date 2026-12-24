@@ -439,9 +439,9 @@ function flagPairs(args: readonly string[], allowed: readonly string[], options:
 export {
   manualOutputLocation, readPrivateFile, readPrivateJSON, escape, jsonForHtml, PNG_SIGNATURE,
   hash, hashJSON, isDigest, canonical, stripBOM, parseJSON, decodeUTF8, decodeJSON, hasUnsupportedTextControls, errorCode,
-  CollectionError, requireValue, createGuard, createError, createConversionError, isError, need, shape, isText,
+  CollectionError, requireValue, createGuard, createError, createConversionError, isError, isText,
   createCodeGuard, createCodeValidators,
-  createValidators, object, text, identifier, sourceIdentifier, array, instant, parseEmailSentTime, SOURCES, CHANNELS, versions,
+  createValidators, object, text, sourceIdentifier, array, instant, parseEmailSentTime, SOURCES, CHANNELS, versions,
   readJSONValue, readJSONWithDigest, readJSON, within, outputLocation,
   openLock, releaseLock, writeExclusive, persistText, persist, publish, publishText,
   publishImmutable, persistGuarded, revisionedStore, runCLI, requestCLI, flagPairs
