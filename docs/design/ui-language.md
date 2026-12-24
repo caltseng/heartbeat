@@ -93,7 +93,7 @@ Below 900 px wide:
 | `muted` | `#676c66` | Metadata, hints and section labels |
 | `accent` | `#2f5d50` | Primary actions, current page; hover `#284f44` |
 | `accent-soft` | `#e4eee8` | Secondary buttons; border `#cfe0d6` |
-| `warm` | `#e0953a` | Attention dots and stale data |
+| `warm` | `#e0953a` | Attention; foregrounds: `warm-text`, `warm-icon` |
 
 - **Type:** Segoe UI Variable, then Segoe UI, then the system UI font. Sizes: page
   title 24, panel title 20, section 16, body 14, metadata 12.5, section label

@@ -88,7 +88,7 @@ const LINK_PEOPLE_STYLE = `
 .link-name .ui-avatar{--avatar-size:40px}
 .link-meta,.link-evidence,.link-warning,.link-result{margin:var(--space-2) 0 0;font-size:var(--text-small)}
 .link-side small{margin-top:var(--space-2)}.link-evidence{color:var(--text-2)}
-.link-warning{background:var(--warm-soft);color:#78431b;border-radius:var(--radius-input);padding:var(--space-2) var(--space-3)}
+.link-warning{background:var(--warm-soft);color:var(--warm-text);border-radius:var(--radius-input);padding:var(--space-2) var(--space-3)}
 .link-side+.link-side{margin-top:var(--space-2)}.link-choices{list-style:none;padding:0;margin:0;min-width:0}
 .link-side .link-actions{margin-top:var(--space-3)}.link-other{margin-top:var(--space-grid);border-top:1px solid var(--line-soft)}
 .link-row footer{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;
