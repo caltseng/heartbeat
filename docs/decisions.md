@@ -2,10 +2,9 @@
 
 ## Decision log
 
-Rationale, rejected alternatives and revisit conditions only. Contracts are
-indexed in the [spec index](spec/README.md); consent is governed
-by the [privacy boundary](privacy.md). Keep this under 700 words: update a
-decision when its tradeoff changes and never restate a spec or list PRs.
+Keep rationale, rejected alternatives and revisit conditions under 700 words.
+Update changed tradeoffs; don't restate [specs](spec/README.md),
+[privacy policy](privacy.md) or PRs.
 
 ### Local contacts and dashboard direction (2026-11-26)
 
@@ -13,9 +12,9 @@ decision when its tradeoff changes and never restate a spec or list PRs.
 [preview contract](spec/contacts-preview.md) and
 [policy boundary](privacy.md#approved-local-contacts-and-dashboard-design).
 
-Superseded for the canonical directory: the [Sheet owns people, households and tags](architecture.md#end-to-end-data-flow); the synthetic `contacts:curate` overlay still uses local JSON.
+Superseded for the [canonical directory](architecture.md#end-to-end-data-flow): use the Sheet, not local JSON.
 
-One owner-invoked refresh, not continuous sync, keeps collection intentional.
+Owner-invoked refresh, not continuous sync, keeps collection intentional.
 
 Official `gwscli` Personal-mode search cannot enumerate a complete People
 directory. Community `gws` remains the owner-approved future full People

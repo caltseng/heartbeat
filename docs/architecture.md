@@ -108,9 +108,8 @@ Removed: `contacts:retrieve-recurring` ([disabled](privacy.md#recurring-metadata
 
 ## Where private files live
 
-Use local, out-of-Git paths under the [privacy policy](privacy.md).
-See the [data inventory](spec/contacts-data-schema.md#saved-files-and-browser-state)
-for files, browser storage and helper state, and the
+Keep [private files](spec/contacts-data-schema.md#saved-files-and-browser-state)
+local and out of Git per the [privacy policy](privacy.md). See the
 [refresh runbook](runbooks/private-refresh.md) for run folders and receipts.
 Ignored `.private/contacts/` is synthetic-only.
 
@@ -138,12 +137,11 @@ and rich client read-back, not just preflight.
 
 ## Local configuration and versioned file handoffs
 
-Keep [pinned handoffs and exit semantics](spec/contacts-technical-spec.md#local-execution-and-interpretation)
-private and command-local. The separate [synthetic curation overlay](spec/contacts-curated-records.md)
+Keep [pinned handoffs](spec/contacts-technical-spec.md#local-execution-and-interpretation)
+private and command-local. The [synthetic overlay](spec/contacts-curated-records.md)
 keeps groups, notes, confirmed connections and elapsed-day rhythms in local
-`curated.json`. Store it and its lock/temporaries in a curated subdirectory or
-sibling outside the purge inventory. Use fresh report and graph generations.
-`graph.svg` is reserved, not emitted.
+`curated.json`. Keep it and its lock/temp files outside the purge inventory.
+Use fresh report and graph generations; `graph.svg` is reserved.
 
 ## Failure and recovery
 
