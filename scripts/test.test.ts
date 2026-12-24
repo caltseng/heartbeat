@@ -4,6 +4,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+function copyRunner(directory: string, quarantined: { test: string; item: string }[] = []): string {
+  const runner = path.join(directory, 'scripts', 'test.ts');
+  fs.mkdirSync(path.dirname(runner));
+  fs.copyFileSync(path.join(__dirname, 'test.ts'), runner);
+  fs.mkdirSync(path.join(directory, '.github'));
+  fs.writeFileSync(path.join(directory, '.github', 'quarantine.json'), JSON.stringify({ quarantined }));
+  return runner;
+}
+
 test('test runner discovers nested TypeScript tests, excludes helpers and forwards filters', t => {
   const directory = tempFolder(t, 'heartbeat runner ');
   const nested = path.join(directory, 'nested');
@@ -59,9 +68,7 @@ test('explicit shards run disjoint files and reject an empty shard', t => {
 
 test('three shards start with different long-running browser files and still cover every file', t => {
   const directory = tempFolder(t, 'heartbeat runner balance ');
-  const runner = path.join(directory, 'scripts', 'test.ts');
-  fs.mkdirSync(path.dirname(runner));
-  fs.copyFileSync(path.join(__dirname, 'test.ts'), runner);
+  const runner = copyRunner(directory);
   const contacts = path.join(directory, 'src', 'contacts');
   const browserMarker = 'browserFixture';
   for (const [area, name] of [
@@ -86,4 +93,26 @@ test('three shards start with different long-running browser files and still cov
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.deepEqual([...result.stdout.matchAll(/^ok \d+ - runs ([\w-]+)$/gm)].map(match => match[1]), expected);
   }
+});
+
+test('test runner reports quarantined files without loading them or skipping other files', t => {
+  const directory = tempFolder(t, 'heartbeat runner quarantine ');
+  const runner = copyRunner(directory, [{ test: 'src/flaky.latency.test.ts', item: 'synthetic-item' }]);
+  const source = path.join(directory, 'src');
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'flaky.latency.test.ts'), "throw new Error('quarantined file was loaded');");
+  fs.writeFileSync(path.join(source, 'active.test.ts'), "require('node:test').test('active case', () => {});");
+
+  const result = tsx([runner, source]);
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /# quarantined: src\/flaky\.latency\.test\.ts \(Phalanx item synthetic-item\)/);
+  assert.match(result.stdout, /^ok 1 - active case$/m);
+
+  fs.unlinkSync(path.join(source, 'active.test.ts'));
+  const allQuarantined = tsx([runner, source]);
+  assert.ifError(allQuarantined.error);
+  assert.equal(allQuarantined.status, 0, allQuarantined.stderr + allQuarantined.stdout);
+  assert.match(allQuarantined.stdout, /# quarantined: src\/flaky\.latency\.test\.ts/);
+  assert.match(allQuarantined.stdout, /^1\.\.0$/m);
 });

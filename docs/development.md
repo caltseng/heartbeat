@@ -63,7 +63,12 @@ If Chrome starts, retry with it. On busy hosts, set `$env:HEARTBEAT_TEST_SERIAL 
 for serial CI without skips. Distinguish launch/capture from teardown; retain
 privacy and CI gates.
 
-See the [Windows quarantine registry](../.github/quarantine.json).
+The [quarantine registry](../.github/quarantine.json) uses `quarantined` entries with a
+`test` path (for example, `src/contacts/example.test.ts`, relative to the repository root,
+with forward slashes) and the Phalanx `item` ID. Quarantine applies to whole test files,
+not individual cases. The runner reports each selected quarantined file and its item ID
+without loading it, for local runs and CI on any platform. An empty list leaves test
+selection and reporting unchanged.
 
 ## README screenshots
 

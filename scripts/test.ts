@@ -13,6 +13,25 @@ function tests(directory: string): string[] {
     });
 }
 
+const root = path.resolve(__dirname, '..');
+const registryPath = path.join(root, '.github', 'quarantine.json');
+const registry: { quarantined?: unknown } | null = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+if (!Array.isArray(registry?.quarantined)) throw new Error(`Expected a quarantined array in ${registryPath}.`);
+const quarantine = new Map<string, string>();
+for (const entry of registry.quarantined as unknown[]) {
+  if (!entry || typeof entry !== 'object' || !('test' in entry) || typeof entry.test !== 'string' ||
+      !entry.test.endsWith('.test.ts') || !('item' in entry) || typeof entry.item !== 'string' || !entry.item.trim()) {
+    throw new Error(`Expected test file paths and Phalanx item IDs in ${registryPath}.`);
+  }
+  const file = path.resolve(root, entry.test);
+  if (!/^(?:scripts|src)\//.test(entry.test) ||
+      path.relative(root, file).split(path.sep).join('/') !== entry.test ||
+      !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Invalid quarantined test path in ${registryPath}: ${entry.test}`);
+  }
+  quarantine.set(file, `quarantined: ${entry.test} (Phalanx item ${entry.item})`);
+}
+
 const args = process.argv.slice(2);
 const split = args.findIndex(arg => arg.startsWith('-'));
 const directories = split === -1 ? args : args.slice(0, split);
@@ -27,13 +46,14 @@ for (let index = 0; index < options.length; index++) {
   else throw new Error(`Unsupported or repeated test runner option: ${option}. Use --test-name-pattern=<pattern> or --shard=<index>/<total>.`);
 }
 if (directories.length === 0) directories.push('scripts', 'src');
-const discovered = directories.flatMap(tests);
-if (discovered.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
+const selected = directories.flatMap(tests);
+if (selected.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
+const discovered = selected.filter(file => !quarantine.has(file));
 let shard: { index: number; total: number } | undefined;
 if (shardSetting !== undefined) {
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSetting);
-  if (!match || Number(match[1]) > Number(match[2]) || Number(match[2]) > discovered.length) {
-    throw new Error(`Invalid --shard: ${shardSetting}. Expected index/total for ${discovered.length} test files.`);
+  if (!match || Number(match[1]) > Number(match[2]) || Number(match[2]) > selected.length) {
+    throw new Error(`Invalid --shard: ${shardSetting}. Expected index/total for ${selected.length} test files.`);
   }
   shard = { index: Number(match[1]), total: Number(match[2]) };
 }
@@ -41,7 +61,7 @@ if (shardSetting !== undefined) {
 // files, which left the longest browser file as a serial tail; run() keeps this browser-first order.
 const browser = discovered.filter(file => /\b(?:browserFixture|browserResult|runBrowserChecks)\(/.test(fs.readFileSync(file, 'utf8')));
 if (shard?.total === 3) {
-  const contacts = path.resolve(__dirname, '..', 'src', 'contacts');
+  const contacts = path.join(root, 'src', 'contacts');
   // Node shards by index modulo shard count. Start each shard with a different long-running file.
   const first = [
     path.join(contacts, 'preview', 'link-people.test.ts'),
@@ -64,6 +84,10 @@ const SUMMARY = new Set(['tests', 'suites', 'pass', 'fail', 'cancelled', 'skippe
 async function* phases() {
   const totals = new Map<string, number>();
   let planned = 0, numbered = 0;
+  for (const file of selected) {
+    const message = quarantine.get(file);
+    if (message) yield { type: 'test:diagnostic', data: { nesting: 0, message } };
+  }
   for (const phase of [{ files, shard, concurrency: process.env.HEARTBEAT_TEST_SERIAL === '1' ? 1 : 4 },
     { files: latencyFiles, concurrency: 1 }]) {
     if (!phase.files.length) continue;
