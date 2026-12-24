@@ -598,4 +598,4 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
 
 export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, linkReviewItems,
   pendingLinkSuggestions, prepareLinkPeople, packLinkPeopleData, rejectionMatches, reviewChoiceKey, unpackLinkPeopleData };
-export type { AutoJoinSummary, LinkChoice, LinkDecision, LinkPeopleData, LinkReviewItems, LinkRow, PackedLinkPeopleData };
+export type { AutoJoinSummary, LinkChoice, LinkPeopleData, LinkReviewItems, LinkRow, PackedLinkPeopleData };

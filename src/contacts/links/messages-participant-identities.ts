@@ -148,6 +148,6 @@ function directParticipantSlot(thread: NonNullable<TextObservations['threads']>[
     phones: nonOwners.find(row => row.key === key)?.phones ?? [] };
 }
 
-export { IDENTITIES_KIND, validateParticipantIdentities, readParticipantIdentities, correlateParticipantIdentities,
-  directParticipantSlot, participantEvidenceDigest };
-export type { ParticipantIdentity, ParticipantIdentities, ParticipantIdentityFile };
+export { validateParticipantIdentities, readParticipantIdentities, correlateParticipantIdentities,
+  directParticipantSlot };
+export type { ParticipantIdentities };

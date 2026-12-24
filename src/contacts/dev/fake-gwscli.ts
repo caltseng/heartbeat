@@ -45,7 +45,7 @@ function parseHelp(help: string): Record<string, Flag> {
   return flags;
 }
 
-export function gwscliContract(): Contract {
+function gwscliContract(): Contract {
   if (loaded) return loaded;
   const commands = new Map<string, Command>();
   for (const [service, command] of GWSCLI_CONTRACT_COMMANDS) {
@@ -61,7 +61,7 @@ export function gwscliContract(): Contract {
 // `--fields` takes hierarchical dot paths, one per flag (for example sheets.properties.sheetId).
 const FIELD_PATH = /^[A-Za-z]+(\.[A-Za-z]+)*$/;
 
-export interface GwscliCall { service: string; command: string; flags: Map<string, string[]>; help: boolean }
+interface GwscliCall { service: string; command: string; flags: Map<string, string[]>; help: boolean }
 
 function reject(message: string): never { throw new CollectionError('gwscli_failed', message); }
 

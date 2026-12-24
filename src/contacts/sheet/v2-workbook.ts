@@ -26,7 +26,7 @@ export const marker = (table: Table) => `heartbeat/sheet/v2/${table}`;
 export const columnsFor = (table: Table): string[] => [...TABLES[table].required, ...TABLES[table].optional];
 
 export type SheetValue = string | number | boolean | null;
-export interface SheetCell {
+interface SheetCell {
   value: SheetValue | unknown[];
   formula?: string;
   format?: Record<string, unknown>;

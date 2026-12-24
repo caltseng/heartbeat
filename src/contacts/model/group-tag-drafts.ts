@@ -1,11 +1,11 @@
 import { friendshipTagKey, isFriendshipTag, MAX_FRIENDSHIP_TAGS } from './sheet-tables.ts';
 
-export interface GroupTagDrafts {
+interface GroupTagDrafts {
   chartTags: [identity: string, tags: string[]][];
   rules: [group: string, tag: string, reviewed: string[]][];
 }
 
-export const MAX_GROUP_TAG_ROWS = 5000;
+const MAX_GROUP_TAG_ROWS = 5000;
 
 function checkGroupTagDrafts(value: unknown, maxRows: number, maxTags: number,
   validTag: typeof isFriendshipTag, tagKey: typeof friendshipTagKey): value is GroupTagDrafts {

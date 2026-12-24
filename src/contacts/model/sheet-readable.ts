@@ -55,7 +55,7 @@ const postalText = (value: unknown) => {
     ['streetAddress', 'extendedAddress', 'city', 'region', 'postalCode', 'country']
       .map(key => entry[key]).filter(item => typeof item === 'string' && item.trim()).join(', ');
 };
-export type SheetMethod = { label: string; value: string };
+type SheetMethod = { label: string; value: string };
 export const isSheetMethod = (value: unknown): value is SheetMethod =>
   value !== null && typeof value === 'object' && !Array.isArray(value) &&
   'label' in value && typeof value.label === 'string' && 'value' in value && typeof value.value === 'string';

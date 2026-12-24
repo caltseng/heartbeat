@@ -4,9 +4,9 @@ import type http from 'node:http';
 // Browser sign-in for the loopback Sheet helper. A one-time pairing link sets an HttpOnly, SameSite=Lax cookie, so later
 // visits to http://127.0.0.1:47613/ need no key in the address. Lax lets ordinary top-level navigation carry the cookie
 // while cross-site fetches, frames and form posts never do; the helper also checks Origin and Sec-Fetch-Site on every API call.
-export const SESSION_COOKIE = 'heartbeat_helper';
+const SESSION_COOKIE = 'heartbeat_helper';
 export const PAIR_PATH = '/pair';
-export const PAIR_TTL_MS = 15 * 60 * 1000;
+const PAIR_TTL_MS = 15 * 60 * 1000;
 const COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 

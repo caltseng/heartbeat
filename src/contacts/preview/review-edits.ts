@@ -14,7 +14,7 @@ import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, revi
 
 // Every Review links choice the owner saves lives in the helper's edit store under one key per draft scope. Builds merge
 // all of them, oldest to newest, into the owner-confirmed people links, so no saved choice waits for a manual download.
-export const LINK_DRAFT_PREFIX = 'heartbeat.linkPeople.v1:';
+const LINK_DRAFT_PREFIX = 'heartbeat.linkPeople.v1:';
 export const REVIEW_EDITS_FILE = 'review-edits.json';
 // The journal also keeps replaced values until the helper next compacts it.
 const MAX_REVIEW_EDIT_BYTES = 256 * 1024 * 1024;
@@ -435,5 +435,5 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     reviewEdits: { report: reviewEdits, entries: read.entries, chart: read.chart, merged, inputPeopleLinks } };
 }
 
-export { businessCheck, classify, loadWithReviewEdits, readHistoricalPage, readReviewEdits, resolveChoices };
+export { businessCheck, classify, loadWithReviewEdits, readHistoricalPage };
 export type { ReviewEditsReport };

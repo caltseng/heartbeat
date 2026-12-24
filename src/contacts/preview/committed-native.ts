@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { decodeJSON, isDigest, readPrivateFile, requireValue } from '../core/lib.ts';
 import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
@@ -10,7 +9,7 @@ export function readNativeRequest(file: string, committedOutputs = false) {
     { committedOutputs });
 }
 
-export const committedNativeReceipt = (native: RunRequest) => path.join(native.outputRoot, 'run', 'run-receipt.json');
+const committedNativeReceipt = (native: RunRequest) => path.join(native.outputRoot, 'run', 'run-receipt.json');
 
 // The committed outputs of exactly this approved protected request, checked against its receipt. Nothing is collected here.
 export function committedNativeRun(native: RunRequest) {
@@ -30,8 +29,6 @@ export function committedNativeRun(native: RunRequest) {
   'Protected output does not match this exact request.', 'refresh_native_receipt_mismatch');
   return { run, tree, files: native.inputs.map(({ profile }) => path.join(run, nativeProjectionName(profile))) };
 }
-
-export const hasCommittedNativeRun = (native: RunRequest) => fs.existsSync(committedNativeReceipt(native));
 
 const samePath = (a: string, b: string) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 

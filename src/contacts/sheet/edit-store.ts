@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { requireValue } from '../core/lib.ts';
 import { EDIT_STORE_MAX_BYTES, EDIT_STORE_MAX_KEYS, EDIT_STORE_MAX_VALUE_BYTES, isSharedEditKey,
@@ -13,9 +12,9 @@ export const EDIT_STORE_FILE = 'heartbeat-edits.jsonl';
 type Transfer = { source: string; additions: [string, string][]; handled: string[]; complete: boolean };
 type RecordBody = { key: string; value: string | null } | { imported: string } | { transfer: Transfer };
 type Line = { rev: number } & RecordBody;
-export interface EditSnapshot { revision: number; entries: Record<string, string>; imported: string[] }
-export type EditChanges = { revision: number; changes: Record<string, string | null> } | (EditSnapshot & { reset: true });
-export type EditWrite = { ok: true; revision: number } | { ok: false; revision: number; current: string | null };
+interface EditSnapshot { revision: number; entries: Record<string, string>; imported: string[] }
+type EditChanges = { revision: number; changes: Record<string, string | null> } | (EditSnapshot & { reset: true });
+type EditWrite = { ok: true; revision: number } | { ok: false; revision: number; current: string | null };
 
 const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
 const validValue = (value: unknown): value is string => typeof value === 'string' && bytes(value) <= EDIT_STORE_MAX_VALUE_BYTES;
@@ -177,5 +176,4 @@ function writeDurably(file: string, text: string, flag: 'a' | 'w') {
   finally { fs.closeSync(handle); }
 }
 
-export const editStorePath = (configFile: string) => path.join(path.dirname(path.resolve(configFile)), EDIT_STORE_FILE);
 export type EditStore = ReturnType<typeof openEditStore>;

@@ -57,4 +57,4 @@ function persistCollection(file: string, state: CollectionState): void {
   persistText(file, JSON.stringify(compactCollection(state)) + '\n');
 }
 
-export { expandCollection, compactCollection, readCollection, persistCollection };
+export { expandCollection, readCollection, persistCollection };

@@ -63,4 +63,4 @@ for(const button of document.querySelectorAll('[data-auto-reject]'))button.oncli
 };
 })();`;
 
-export { AUTO_JOIN_SCRIPT, AUTO_JOIN_STYLE, autoJoinSection, mergeRowsSection };
+export { AUTO_JOIN_STYLE, autoJoinSection, mergeRowsSection };

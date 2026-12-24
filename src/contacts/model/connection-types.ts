@@ -229,5 +229,5 @@ interface ConnectionOptions {
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
   ConfirmedPerson, ReviewPersonKey, SavedLinkRejection,
-  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesGroupLinkGap, MessagesDirectIdentities, MessagesProjection,
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesGroupLinkGap, MessagesDirectIdentities,
   NameSeparation, NameGuard, SheetNameDuplicate, MessagesTitleNameJoin, ConnectionModel, ConnectionOptions };

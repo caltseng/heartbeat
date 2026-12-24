@@ -8,7 +8,7 @@ export const CONTACT_METHOD_COLUMNS = { email: 'Email addresses', phone: 'Phone 
 const MAX_VALUE = 254, MAX_METHODS = 50;
 
 export interface ContactMethods { emails: string[]; phones: string[] }
-export interface ContactMethodAdd { contactId: string; email: string | null; phone: string | null; before: ContactMethods }
+interface ContactMethodAdd { contactId: string; email: string | null; phone: string | null; before: ContactMethods }
 
 const controls = /[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/;
 const fail = (message: string) => { requireValue(false, message, 'invalid_contact'); };
@@ -69,7 +69,7 @@ export function currentMethods(contacts: unknown[][], contactId: string): Contac
   return emails && phones ? { emails: shown(emails), phones: shown(phones) } : null;
 }
 
-export type ContactMethodPlan =
+type ContactMethodPlan =
   | { kind: 'conflict'; message: string; current: ContactMethods | null }
   | { kind: 'unchanged'; current: ContactMethods }
   | { kind: 'write'; cells: SavedCell[]; desired: ContactMethods; name: string };

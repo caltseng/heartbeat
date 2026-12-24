@@ -118,4 +118,4 @@ function rankTagSuggestions({ people, groups, choices, rules, businesses, tagKey
 }
 
 export { ACCEPT_TAG_CONFIDENCE, parseTagKeywords, rankTagSuggestions };
-export type { TagKeywords, TagSuggestionGroup };
+export type { TagSuggestionGroup };

@@ -76,7 +76,7 @@ function chatKind(kind: string | null | undefined): SavedChat['kind'] {
 
 // Counts one platform's chats across routes: chats sharing a stable chat ID are one chat; otherwise a chat matches
 // another route's chat by kind plus phones, pairing at most one chat from each route.
-export function savedChatCount(routes: readonly (readonly SavedChat[])[]): number {
+function savedChatCount(routes: readonly (readonly SavedChat[])[]): number {
   const entries: { routes: Set<number>; ids: Set<string>; roster: string | null }[] = [];
   routes.forEach((chats, route) => {
     for (const chat of chats) {
