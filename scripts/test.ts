@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { run } from 'node:test';
 import { spec, tap } from 'node:test/reporters';
 
@@ -50,14 +51,48 @@ if (shard?.total === 3) {
   const order = new Map(first.map((file, index) => [file, index]));
   browser.sort((a, b) => (order.get(a) ?? first.length) - (order.get(b) ?? first.length));
 }
+// Latency budgets measure wall-clock time, which three other concurrent test files can more than double, so
+// *.latency.test.ts files run one at a time after the concurrent phase.
+const latency = (file: string) => file.endsWith('.latency.test.ts');
 const browserFiles = new Set(browser);
-const files = [...browser, ...discovered.filter(file => !browserFiles.has(file))];
+const files = [...browser, ...discovered.filter(file => !browserFiles.has(file))].filter(file => !latency(file));
+const latencyFiles = discovered.filter(latency).filter((_, index) => !shard || index % shard.total === shard.index - 1);
 delete process.env.NODE_TEST_CONTEXT;
 let failed = false;
-// Test files inherit this process's execArgv, including --import tsx.
-run({ files, shard, concurrency: process.env.HEARTBEAT_TEST_SERIAL === '1' ? 1 : 4,
-  ...(testNamePatterns.length ? { testNamePatterns } : {}) })
-  .on('test:fail', () => { failed = true; })
+const SUMMARY = new Set(['tests', 'suites', 'pass', 'fail', 'cancelled', 'skipped', 'todo', 'duration_ms']);
+// One reporter covers both phases: root plans and summary counts are added up and top-level tests numbered on.
+async function* phases() {
+  const totals = new Map<string, number>();
+  let planned = 0, numbered = 0;
+  for (const phase of [{ files, shard, concurrency: process.env.HEARTBEAT_TEST_SERIAL === '1' ? 1 : 4 },
+    { files: latencyFiles, concurrency: 1 }]) {
+    if (!phase.files.length) continue;
+    let last = 0;
+    // Test files inherit this process's execArgv, including --import tsx.
+    for await (const event of run({ ...phase, ...(testNamePatterns.length ? { testNamePatterns } : {}) })) {
+      if (event.type === 'test:fail') failed = true;
+      if (event.data.nesting === 0) {
+        if (event.type === 'test:plan') { planned += event.data.count; continue; }
+        const summary = event.type === 'test:diagnostic' && /^(\w+) (\d+(?:\.\d+)?)$/.exec(event.data.message);
+        if (summary && SUMMARY.has(summary[1])) {
+          totals.set(summary[1], (totals.get(summary[1]) ?? 0) + Number(summary[2]));
+          continue;
+        }
+        if (event.type === 'test:pass' || event.type === 'test:fail') {
+          last = Math.max(last, event.data.testNumber);
+          event.data.testNumber += numbered;
+        }
+      }
+      yield event;
+    }
+    numbered += last;
+  }
+  yield { type: 'test:plan', data: { nesting: 0, count: planned } };
+  for (const name of SUMMARY) {
+    yield { type: 'test:diagnostic', data: { nesting: 0, message: `${name} ${totals.get(name) ?? 0}` } };
+  }
+}
+Readable.from(phases())
   .compose(process.stdout.isTTY ? new spec() : tap)
   .on('end', () => { process.exitCode = failed ? 1 : 0; })
   .pipe(process.stdout);
