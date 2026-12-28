@@ -981,7 +981,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return { state: 'conflict', message: 'The new contact row has changed. Nothing was undone.' };
     const marker = selected.values[0].indexOf(MERGED_INTO_COLUMN);
     if (!entry.merge && (marker >= 0 || entry.householdAliasTargets?.size)) {
-      const aliases = projectPreviewSheet(selected.bytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
+      const tags = selected.values[0].indexOf(FRIENDSHIP_TAGS_COLUMN);
+      // Unreadable tags do not affect alias topology or the exact cells guarded by undoPlan.
+      const aliasBytes = entry.kind === 'tags' && tags >= 0
+        ? workbookBytes(selected.values.map((row, index) => index === 0 ? row :
+          row.map((cell, column) => column === tags ? '' : cell)), selected.retrievedAt)
+        : selected.bytes;
+      const aliases = projectPreviewSheet(aliasBytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
       const currentTargets = new Map(aliases.map(({ id, targetId }) => [id, targetId]));
       const touched = new Set(entry.cells.flatMap(cell => cell.tab === 'selected' && cell.key ? [cell.key.value] : []));
       if ([...touched].some(id => currentTargets.get(id) !== entry.householdAliasTargets?.get(id)) ||

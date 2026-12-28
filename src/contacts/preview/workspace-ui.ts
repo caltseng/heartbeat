@@ -272,7 +272,11 @@ if(sheetCache)document.addEventListener('heartbeat-sheet-undo',({detail})=>{
   waitUntil(withSheetCacheLock(key,()=>{
   const raw=localStorage.getItem(key);
   let previous=null;try{previous=JSON.parse(raw);}catch{ /* An invalid cache entry can be replaced by the verified read-back. */ }
-  if(!current){if(!(Date.parse(previous?.savedAt)>observedAt))localStorage.removeItem(key);return;}
+  if(!current){
+   localStorage.setItem(key,JSON.stringify(mergeSheetCache(previous,
+    {tags:null,christianStatus:null,unconfirmedChristianStatus:null,christianStatusBlank:false},observedAt)));
+   return;
+  }
   const {tags,christianStatus,christianStatusNative,christianStatusBlank}=current;
   localStorage.setItem(key,JSON.stringify(mergeSheetCache(previous,{...(validTags(tags)?{tags}:{}),
    ...(typeof christianStatus==='boolean'?{

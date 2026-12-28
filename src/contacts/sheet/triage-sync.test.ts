@@ -16,7 +16,7 @@ import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { LEGACY_FAITH_COLUMN, readableContactRows } from '../model/sheet-readable.ts';
-import { MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
+import { MERGE_ADDED_MAILBOXES_COLUMN, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { chartTag, LEGACY_CHART } from '../model/decision-keys.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
@@ -1296,16 +1296,17 @@ test('a tag-only Undo does not confirm formula-derived Christian status as a che
 });
 
 test('status-only Undo reports the restored status even if the same contact has unreadable tags', async t => {
-  let undoing = false;
-  const sheet = fakeSheet({ afterWrite: values => { if (undoing) values[1][TAGS] = 'invalid JSON'; } });
-  sheet.values[1][STATUS] = false;
+  const values = rows();
+  values[0].push(MERGED_INTO_COLUMN);
+  values[1][STATUS] = false;
+  const sheet = fakeSheet({ initialValues: values });
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
   const post = (urlPath: string, value: unknown) => request(port, { method: 'POST', path: urlPath,
     headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
   assert.equal(JSON.parse((await post('/v1/changes', body([{ ...ada, after: [] }]))).body).results[0].state, 'saved');
   const [save] = JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
-  undoing = true;
+  sheet.values[1][TAGS] = 'invalid JSON';
   const response = await post('/v1/saves/undo', { id: save.id });
   assert.equal(response.status, 200);
   const result = JSON.parse(response.body);

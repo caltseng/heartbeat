@@ -874,6 +874,21 @@ if(checks.beganSave){
  doc.getElementById('tag-queue-done').click();
  const settled=doc.querySelector('#tag-page [data-contact-id="b"] .tag-card-summary')?.textContent;
  checks.lateSave=settled?.includes('Band')&&!settled.includes('Orchestra')&&JSON.parse(store().getItem(target)).tags[0]==='Band';
+ doc.querySelector('#tag-page [data-contact-id="b"] [data-role="reopen"]').click();
+ doc.getElementById('tag-queue-all').click();
+ doc.querySelector('#tag-page [data-contact-id="b"] .tag-pick').click();
+ doc.getElementById('tag-new').value='Orchestra';
+ doc.getElementById('tag-add').click();
+ doc.querySelector('#tag-page [data-contact-id="b"] [data-role="done"]').click();
+ const retry=bridge.pending(1);
+ checks.beganSecondSave=!!retry&&bridge.begin(retry.keys);
+ if(checks.beganSecondSave){
+  await dispatchUndo('2026-12-07T00:07:00Z',null);
+  await bridge.settle([{contactId:'b',state:'saved',observedAt:Date.parse('2026-12-07T00:06:00Z')}],retry.keys);
+  const removed=JSON.parse(store().getItem(target));
+  checks.removalRejectsLateSave=removed.tags===null&&removed.tagsSavedAt==='2026-12-07T00:07:00.000Z'&&
+   removed.christianStatus===null&&removed.faithSavedAt==='2026-12-07T00:07:00.000Z';
+ }
 }
 finishBrowserCheck(checks);
 })();
