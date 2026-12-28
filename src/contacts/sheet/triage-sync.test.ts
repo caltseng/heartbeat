@@ -1260,6 +1260,7 @@ test('each save is listed for the page, and Undo restores prior cells only while
 
   const undone = JSON.parse((await post('/v1/saves/undo', { id: save.id })).body);
   assert.deepEqual([undone.state, sheet.values[1][TAGS], sheet.values[1][STATUS]], ['saved', '', '']);
+  assert.deepEqual(undone.restoredContactIds, [ada.contactId]);
   assert.equal(JSON.parse((await request(port, { path: '/v1/saves' })).body).saves[0].state, 'undone');
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: save.id })).body).state, 'conflict', 'a save is undone once');
 
@@ -1269,6 +1270,7 @@ test('each save is listed for the page, and Undo restores prior cells only while
   const writes = sheet.writes.length;
   const refused = JSON.parse((await post('/v1/saves/undo', { id: again.id })).body);
   assert.deepEqual([refused.state, sheet.writes.length, sheet.values[1][TAGS]], ['conflict', writes, '["Edited in the Sheet"]']);
+  assert.equal(refused.restoredContactIds, undefined);
   assert.match(refused.message, /changed since this save/);
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: 'missing' })).body).state, 'conflict');
 });

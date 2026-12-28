@@ -991,7 +991,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     const removedContactId = applied && created ? entry.cells.find(cell => cell.key)?.key?.value : undefined;
     if (typeof removedContactId === 'string') createdRows.delete(removedContactId);
+    const restoredContactIds = applied && entry.kind === 'tags'
+      ? [...new Set(entry.cells.flatMap(cell => cell.key ? [cell.key.value] : []))] : undefined;
     return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}),
+      ...(restoredContactIds ? { restoredContactIds } : {}),
       ...(applied && created ? { removedContactId } : {}) };
   }
 

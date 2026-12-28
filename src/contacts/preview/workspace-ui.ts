@@ -264,6 +264,10 @@ if(document.body.dataset.workspacePage==='home'){
 ${SHEET_TAG_CACHE_SOURCE}
 const sheetCache=data.sheet&&Object.hasOwn(data.sheet,'retrievedAt')?data.sheet:null;
 const retrieved=Date.parse(sheetCache?.retrievedAt);
+if(sheetCache)document.addEventListener('heartbeat-sheet-undo',({detail:ids})=>{
+ if(Array.isArray(ids))for(const id of ids)if(typeof id==='string')
+  localStorage.removeItem(sheetCacheKey(sheetCache.id,sheetCache.tab,id));
+});
 function personTags(person){
  if(!sheetCache||!person.taggable)return person.tags;
  const raw=localStorage.getItem(sheetCacheKey(sheetCache.id,sheetCache.tab,person.id));

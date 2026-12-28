@@ -144,7 +144,7 @@ async function drawSaves(){
      if(result.aliasRevision)showSheetMerges(result);
      if(result.removedContactId)document.dispatchEvent(new CustomEvent('heartbeat-contact-removed',{detail:result.removedContactId}));
      savesStatus.textContent=result.state==='saved'?(save.kind==='tags'||save.kind==='contact'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
-     document.dispatchEvent(new Event('heartbeat-sheet-undo'));
+     if(result.state==='saved')notifySheetUndo(result);
     }catch(error){savesStatus.textContent=error.message;}
     await drawSaves();void sheetStatus();
    };
@@ -327,10 +327,13 @@ function contactSaved(area,person,prior,saveId,message){
    if(result.state!=='saved'){note.firstChild.textContent=result.message;undo.disabled=false;return;}
    person.contact=prior;
    if(redrawContact(area,person))area.querySelector('.app-contact-status')?.replaceChildren('Undone in your Sheet.');
-   document.dispatchEvent(new Event('heartbeat-sheet-undo'));
+   notifySheetUndo(result);
   }catch(error){note.firstChild.textContent=error.message;undo.disabled=false;}
  };
  note.append(' ',undo);area.append(note);
+}
+function notifySheetUndo(result){
+ document.dispatchEvent(new CustomEvent('heartbeat-sheet-undo',{detail:result.restoredContactIds}));
 }
 document.addEventListener('heartbeat-contact-drawn',event=>contactAdd(event.detail.area,event.detail.person));
 document.addEventListener('heartbeat-selection',event=>void drawHousehold(event.detail));
