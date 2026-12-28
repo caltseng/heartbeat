@@ -793,10 +793,10 @@ test('Sheet Undo clears confirmed tags for triage and the dashboard after reload
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'workspace-undo-tags-');
-  const options = { snapshot: taggedSheet(), observations: null };
+  const snapshot = taggedSheet();
   const triage = path.join(folder, 'triage.html'), dashboard = path.join(folder, 'dashboard.html');
-  fs.writeFileSync(triage, renderTriagePage(options));
-  fs.writeFileSync(dashboard, renderWorkspace({ ...options, suggestions: [] }).dashboard);
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null }));
+  fs.writeFileSync(dashboard, renderWorkspace({ snapshot, observations: null, suggestions: [] }).dashboard);
   runChecks(path.join(folder, 'reader.html'), `
 (async()=>{
 const frame=document.createElement('iframe'),checks={};
