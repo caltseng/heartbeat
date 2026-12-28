@@ -1,8 +1,3 @@
 {
-  "quarantined": [
-    {
-      "test": "src/contacts/preview/connection-latency.test.ts",
-      "item": "a6eb61daeb8941f29dc6c12485b85a37--quarantine-and-fix-the-flaky-connections"
-    }
-  ]
+  "quarantined": []
 }
