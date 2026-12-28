@@ -855,6 +855,23 @@ doc=await open(triage);
 doc.getElementById('tag-queue-all').click();
 const row=doc.querySelector('#tag-page [data-contact-id="b"] .tag-card-summary');
 checks.triage=row?.textContent.includes('Band')&&!row.textContent.includes('Undo me')&&!row.textContent.includes('Choir');
+const win=frame.contentWindow,bridge=win.heartbeatTriageSyncBridge;
+Object.defineProperty(win.navigator,'locks',{value:locks});
+win.heartbeatLoadFriendshipTagChanges(JSON.stringify({
+ schemaVersion:1,dataClass:'synthetic',kind:'friendship-tag-changes',spreadsheetId:'fixture-sheet',
+ selectedTab:'Fixture People',idColumn:'Contact ID',sheetInputDigest:'a'.repeat(64),lastEditedAt:null,
+ changes:[{contactId:'b',before:['Band'],after:['Orchestra']}]
+}));
+doc.querySelector('#tag-page [data-contact-id="b"] [data-role="done"]')?.click();
+const draft=bridge?.pending(1);
+checks.beganSave=!!draft&&bridge.begin(draft.keys);
+if(checks.beganSave){
+ await dispatchUndo('2026-12-07T00:05:00Z',{tags:['Band'],christianStatus:false,christianStatusNative:true});
+ await bridge.settle([{contactId:'b',state:'saved',observedAt:Date.parse('2026-12-07T00:04:00Z')}],draft.keys);
+ doc.getElementById('tag-queue-done').click();
+ const settled=doc.querySelector('#tag-page [data-contact-id="b"] .tag-card-summary')?.textContent;
+ checks.lateSave=settled?.includes('Band')&&!settled.includes('Orchestra')&&JSON.parse(store().getItem(target)).tags[0]==='Band';
+}
 finishBrowserCheck(checks);
 })();
 `);

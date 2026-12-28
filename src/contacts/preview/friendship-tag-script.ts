@@ -315,23 +315,30 @@ else if(result.state==='conflict'&&request.previous){
 // Keep ambiguous submissions on hold across reloads until the owner reviews this exact draft.
 replaceVerification(id,request.marker,JSON.stringify({...JSON.parse(request.marker),conflict:sheetConflict(result,request.observedAfter)}));}
 else if(result.state==='saved'||result.state==='conflict')replaceVerification(id,request.marker,null);}
-async function remember(id,value,observedAfter=Date.now()){try{const key=sheetCacheKey(data.spreadsheetId,data.selectedTab,id);
-await withSheetCacheLock(key,()=>{const raw=JSON.parse(localStorage.getItem(key)||'null');
-localStorage.setItem(key,JSON.stringify(mergeSheetCache(raw,value,observedAfter)));});
-document.dispatchEvent(new Event('heartbeat-sheet-readback'));}
-catch{status('Could not keep the confirmed Sheet status.');}}
-function adopt(id,value,verified,observedAfter){const p=byId.get(id),next=verified?{verified}:{};
-if(validTags(value.tags)){p.tags=value.tags;tagRevision++;data.column=true;next.tags=value.tags;}
-if(booleanStatus(value.christianStatus)){p.christianStatus=value.christianStatus;
-p.christianStatusNative=value.christianStatusNative!==false;
-p.christianStatusBlank=value.christianStatusBlank===true;
-p.christianStatusUnconfirmed=!p.christianStatusNative&&!p.christianStatusBlank;
-if(p.christianStatusNative||p.christianStatusBlank)data.faithColumn=true;
+function applyConfirmed(p,v){
+const tags=confirmedSheetTags(v,retrieved);if(tags){p.tags=tags;tagRevision++;data.column=true;}
+const faith=v.christianStatus??v.unconfirmedChristianStatus;
+if(data.faithReview&&(booleanStatus(faith)||v.christianStatusBlank===true)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){
+p.christianStatus=faith===true;p.christianStatusNative=booleanStatus(v.christianStatus);
+p.christianStatusBlank=v.christianStatusBlank===true;p.christianStatusUnconfirmed=!p.christianStatusNative&&!p.christianStatusBlank;
+if(p.christianStatusNative||p.christianStatusBlank)data.faithColumn=true;}}
+async function adopt(id,value,verified,observedAfter=Date.now()){const next=verified?{verified}:{};
+if(validTags(value.tags))next.tags=value.tags;
+if(booleanStatus(value.christianStatus)){
+const native=value.christianStatusNative!==false,blank=value.christianStatusBlank===true;
 // Older triage pages treat every cached boolean in christianStatus as confirmed.
-next.christianStatus=p.christianStatusNative?value.christianStatus:null;
-next.unconfirmedChristianStatus=p.christianStatusUnconfirmed?value.christianStatus:null;
-next.christianStatusBlank=p.christianStatusBlank;}
-return remember(id,next,observedAfter);}
+next.christianStatus=native?value.christianStatus:null;
+next.unconfirmedChristianStatus=!native&&!blank?value.christianStatus:null;
+next.christianStatusBlank=blank;}
+let merged;
+try{const key=sheetCacheKey(data.spreadsheetId,data.selectedTab,id);
+await withSheetCacheLock(key,()=>{
+merged=mergeSheetCache(JSON.parse(localStorage.getItem(key)||'null'),next,observedAfter);
+applyConfirmed(byId.get(id),merged);
+localStorage.setItem(key,JSON.stringify(merged));});
+document.dispatchEvent(new Event('heartbeat-sheet-readback'));}
+catch{if(!merged)applyConfirmed(byId.get(id),mergeSheetCache(null,next,observedAfter));
+status('Could not keep the confirmed Sheet status.');}}
 function loadSheetCache(){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
 for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;const raw=localStorage.getItem(key);let v=null;try{v=JSON.parse(raw);}catch(e){}
 const discard=()=>void withSheetCacheLock(key,()=>{if(localStorage.getItem(key)===raw)localStorage.removeItem(key);})
@@ -339,12 +346,7 @@ const discard=()=>void withSheetCacheLock(key,()=>{if(localStorage.getItem(key)=
 if(!v||!byId.has(id)||typeof v.savedAt!=='string'){discard();continue;}
 if(typeof v.verified==='string')replaceVerification(id,v.verified,null);
 if(retrieved>Date.parse(v.savedAt)){discard();continue;}
-const p=byId.get(id),tags=confirmedSheetTags(v,retrieved);if(tags){p.tags=tags;tagRevision++;data.column=true;}
-const faith=v.christianStatus??v.unconfirmedChristianStatus;
-if(data.faithReview&&(booleanStatus(faith)||v.christianStatusBlank===true)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){
-p.christianStatus=faith===true;p.christianStatusNative=booleanStatus(v.christianStatus);
-p.christianStatusBlank=v.christianStatusBlank===true;p.christianStatusUnconfirmed=!p.christianStatusNative&&!p.christianStatusBlank;
-if(p.christianStatusNative||p.christianStatusBlank)data.faithColumn=true;}}}
+applyConfirmed(byId.get(id),v);}}
 catch{status('Could not check the pending Sheet status.');}}
 if(syncing)loadSheetCache();
 load();
@@ -840,8 +842,11 @@ current=id;render();$('tag-details').open=true;$('tag-contact').focus();});
 const se=syncState(id);
 if(se?.state==='conflict'&&se.current&&!refreshConflict(id,se)){li.conflict=se;
 const tagsRead=validTags(se.current.tags),faithRead=typeof se.current.christianStatus==='boolean';
-function resolveSheetConflict(keep){
-if(!canReplaceDraft(id,se.marker))return;hold(id);const d=state.drafts[id];adopt(id,se.current,undefined,se.observedAfter);sync.delete(id);
+async function resolveSheetConflict(keep){
+if(!canReplaceDraft(id,se.marker))return;
+const key=snapshot(id);await adopt(id,se.current,undefined,se.observedAfter);
+if(!canReplaceDraft(id,se.marker)||snapshot(id)!==key||!se.marker&&syncState(id)!==se)return;
+hold(id);const d=state.drafts[id];sync.delete(id);
 const unread=d&&(tagChange(d)&&!tagsRead||d.faith&&!faithRead);
 if(d){const p=byId.get(id);
 if(tagsRead&&tagChange(d)){d.base=p.tags;if(!keep)d.tags=p.tags;}

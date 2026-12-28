@@ -193,15 +193,16 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
 interface CurrentRow { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean; enteredStatus: EnteredCell }
 
 // Current explicit tags and status cell for each stable Contact ID in a fresh read.
-function currentRows(values: unknown[][], entered?: EnteredCell[][]) {
+function currentRows(values: unknown[][], entered?: EnteredCell[][], ids?: ReadonlySet<string>) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
   const readable = readableSheet(headers), legacyFaith = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
   const marker = headers.indexOf(MERGED_INTO_COLUMN);
   const rows = new Map<string, CurrentRow>();
   for (const [index, cells] of values.slice(1).entries()) {
-    if (typeof cells[id] !== 'string' || cells[id] === '' || isMergedRow(cells, marker)) continue;
-    rows.set(cells[id] as string, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags], readable),
+    const contactId = cells[id];
+    if (typeof contactId !== 'string' || contactId === '' || ids && !ids.has(contactId) || isMergedRow(cells, marker)) continue;
+    rows.set(contactId, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags], readable),
       tagsNative: tags >= 0, status: status < 0 ? '' : sheetFaith(cells[status], cells[legacyFaith]) ?? '', statusColumn: status >= 0,
       enteredStatus: entered?.[index + 1]?.[status] ?? null });
   }
@@ -994,8 +995,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (typeof removedContactId === 'string') createdRows.delete(removedContactId);
     let restoredTags: { savedAt: string; contacts: { contactId: string; current: ReturnType<typeof currentOf> | null }[] } | undefined;
     if (applied && entry.kind === 'tags') {
-      const rows = currentRows(restored, entered);
       const ids = new Set(entry.cells.flatMap(cell => cell.key ? [cell.key.value] : []));
+      const rows = currentRows(restored, entered, ids);
       restoredTags = { savedAt: retrievedAt, contacts: [...ids].map(contactId => {
         const row = rows.get(contactId);
         return { contactId, current: row ? currentOf(row) : null };

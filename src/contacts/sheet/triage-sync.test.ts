@@ -1277,7 +1277,9 @@ test('each save is listed for the page, and Undo restores prior cells only while
 });
 
 test('a tag-only Undo does not confirm formula-derived Christian status as a checkbox', async t => {
-  const sheet = fakeSheet({ formula: { row: 1, column: STATUS, value: '=TRUE()' } });
+  let undoing = false;
+  const sheet = fakeSheet({ formula: { row: 1, column: STATUS, value: '=TRUE()' },
+    afterWrite: values => { if (undoing) values[2][TAGS] = 'invalid JSON'; } });
   sheet.values[1][STATUS] = true;
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
@@ -1286,6 +1288,7 @@ test('a tag-only Undo does not confirm formula-derived Christian status as a che
   assert.equal(JSON.parse((await post('/v1/changes', body([{ contactId: ada.contactId, before: [], after: ['Work'] }]))).body)
     .results[0].state, 'saved');
   const [save] = JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+  undoing = true;
   const undone = JSON.parse((await post('/v1/saves/undo', { id: save.id })).body);
   assert.equal(undone.state, 'saved');
   assert.deepEqual(undone.restoredTags.contacts, [{ contactId: ada.contactId,
