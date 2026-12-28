@@ -1276,6 +1276,22 @@ test('each save is listed for the page, and Undo restores prior cells only while
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: 'missing' })).body).state, 'conflict');
 });
 
+test('a tag-only Undo does not confirm formula-derived Christian status as a checkbox', async t => {
+  const sheet = fakeSheet({ formula: { row: 1, column: STATUS, value: '=TRUE()' } });
+  sheet.values[1][STATUS] = true;
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const post = (urlPath: string, value: unknown) => request(port, { method: 'POST', path: urlPath,
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
+  assert.equal(JSON.parse((await post('/v1/changes', body([{ contactId: ada.contactId, before: [], after: ['Work'] }]))).body)
+    .results[0].state, 'saved');
+  const [save] = JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+  const undone = JSON.parse((await post('/v1/saves/undo', { id: save.id })).body);
+  assert.equal(undone.state, 'saved');
+  assert.deepEqual(undone.restoredTags.contacts, [{ contactId: ada.contactId,
+    current: { tags: [], christianStatus: true, christianStatusNative: false } }]);
+});
+
 function fakeMergeSheet(t: Parameters<typeof tempFolder>[0], options: Parameters<typeof fakeSheet>[0] = {}) {
   const folder = tempFolder(t, 'heartbeat-merge-'), triageFile = path.join(folder, 'triage.html');
   const edits = openEditStore(path.join(folder, 'edits.jsonl'));

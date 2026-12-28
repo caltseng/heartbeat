@@ -808,9 +808,13 @@ const saved=JSON.stringify({savedAt:'2026-12-07T00:00:00Z',tags:['Undo me'],chri
 const target=key('Fixture People','b'),otherTab=key('Other tab','b'),otherContact=key('Fixture People','a');
 let doc=await open(dashboard);
 const store=()=>frame.contentWindow.localStorage;
-const dispatchUndo=(savedAt,current)=>doc.dispatchEvent(new frame.contentWindow.CustomEvent('heartbeat-sheet-undo',{
- detail:{savedAt,contacts:[{contactId:'b',current}]}
-}));
+function dispatchUndo(savedAt,current){
+ const pending=[];
+ doc.dispatchEvent(new frame.contentWindow.CustomEvent('heartbeat-sheet-undo',{
+  detail:{restoredTags:{savedAt,contacts:[{contactId:'b',current}]},waitUntil:work=>pending.push(work)}
+ }));
+ return Promise.all(pending);
+}
 for(const cacheKey of [target,otherTab,otherContact])store().setItem(cacheKey,saved);
 function dashboardTags(){
  doc.querySelector('.app-find').click();
@@ -821,11 +825,27 @@ function dashboardTags(){
 }
 doc=await open(dashboard);
 checks.cached=dashboardTags().includes('Undo me');
-dispatchUndo('2026-12-07T00:01:00Z',{tags:['Band'],christianStatus:false,christianStatusNative:true});
+let queue=Promise.resolve();
+const locks={request:(key,update)=>{
+ if(key!==target)throw Error('Undo used the wrong cache lock');
+ const work=queue.then(update);queue=work;return work;
+}};
+Object.defineProperty(frame.contentWindow.navigator,'locks',{value:locks});
+await dispatchUndo('2026-12-07T00:01:00Z',{tags:['Band'],christianStatus:false,christianStatusNative:true});
 checks.scoped=JSON.parse(store().getItem(target)).christianStatus===false
  &&store().getItem(otherTab)===saved&&store().getItem(otherContact)===saved;
-dispatchUndo('2026-12-07T00:00:30Z',{tags:['Delayed Undo'],christianStatus:true,christianStatusNative:true});
-dispatchUndo('2026-12-07T00:00:40Z',null);
+let delayedUndo;
+await locks.request(target,async()=>{
+ const before=store().getItem(target);
+ delayedUndo=dispatchUndo('2026-12-07T00:02:00Z',{tags:['Delayed Undo'],christianStatus:true,christianStatusNative:true});
+ await Promise.resolve();
+ checks.locked=store().getItem(target)===before;
+ const newer=JSON.parse(before);
+ newer.savedAt=newer.tagsSavedAt=newer.faithSavedAt='2026-12-07T00:03:00Z';
+ store().setItem(target,JSON.stringify(newer));
+});
+await delayedUndo;
+await dispatchUndo('2026-12-07T00:00:40Z',null);
 checks.newer=JSON.parse(store().getItem(target)).christianStatus===false
  &&JSON.parse(store().getItem(target)).tags[0]==='Band';
 doc=await open(dashboard);

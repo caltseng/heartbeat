@@ -760,7 +760,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function writeAndRead(cells: SavedCell[], sheetIds: Partial<Record<SavedTab, number>>,
     addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown,
-    exact?: { width: number; height?: number; merge?: NonNullable<SaveEntry['merge']>; state?: 'before' | 'after'; beforeSend?: () => void }) {
+    exact?: { width: number; height?: number; merge?: NonNullable<SaveEntry['merge']>; state?: 'before' | 'after'; beforeSend?: () => void },
+    readEntered = false) {
     const argumentsFor = (value: typeof values) => cellArgs(config.spreadsheetId, cells.map(cell =>
       ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column, value: value(cell), ...range(cell.tab) })),
     addSheet, exact && { width: exact.width, height: exact.height, sheetId: sheetIds.selected });
@@ -780,7 +781,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       if (errorCode(error) === 'gwscli_not_launched') { canWrite = false; throw error; }
       declined = error instanceof Error ? error.message : 'gwscli did not confirm the write.';
     }
-    const live = await read(sheetIds.selected ?? checkedGridId, exact !== undefined);
+    const live = await read(sheetIds.selected ?? checkedGridId, exact !== undefined || readEntered);
     const selected = live.values;
     const table = addSheet || sheetIds.households !== undefined ? readHouseholdTable() : null;
     const tabValues = (tab: SavedTab) => tab === 'selected' ? selected : table?.values ?? [];
@@ -983,7 +984,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return { state: 'conflict', message: 'Undo would change other household memberships. Nothing was undone.' };
     const { applied, declined, selected: restored, retrievedAt, entered } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
       entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
-      created ? { width: selected.width } : undefined);
+      created ? { width: selected.width } : undefined, entry.kind === 'tags');
     const message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
     if (!entry.merge) {
       entry.state = applied ? 'undone' : 'undo-failed';

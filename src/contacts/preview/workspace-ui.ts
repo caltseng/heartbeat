@@ -265,18 +265,20 @@ ${SHEET_TAG_CACHE_SOURCE}
 const sheetCache=data.sheet&&Object.hasOwn(data.sheet,'retrievedAt')?data.sheet:null;
 const retrieved=Date.parse(sheetCache?.retrievedAt);
 if(sheetCache)document.addEventListener('heartbeat-sheet-undo',({detail})=>{
- const observedAt=Date.parse(detail?.savedAt);
- if(!Array.isArray(detail?.contacts)||!Number.isFinite(observedAt))return;
- for(const {contactId,current} of detail.contacts){
+ const {restoredTags,waitUntil}=detail??{},observedAt=Date.parse(restoredTags?.savedAt);
+ if(!Array.isArray(restoredTags?.contacts)||!Number.isFinite(observedAt))return;
+ for(const {contactId,current} of restoredTags.contacts){
   const key=sheetCacheKey(sheetCache.id,sheetCache.tab,contactId);
+  waitUntil(withSheetCacheLock(key,()=>{
   const raw=localStorage.getItem(key);
   let previous=null;try{previous=JSON.parse(raw);}catch{ /* An invalid cache entry can be replaced by the verified read-back. */ }
-  if(!current){if(!(Date.parse(previous?.savedAt)>observedAt))localStorage.removeItem(key);continue;}
+  if(!current){if(!(Date.parse(previous?.savedAt)>observedAt))localStorage.removeItem(key);return;}
   const {tags,christianStatus,christianStatusNative,christianStatusBlank}=current;
   localStorage.setItem(key,JSON.stringify(mergeSheetCache(previous,{tags,
    christianStatus:christianStatusNative?christianStatus:undefined,
    unconfirmedChristianStatus:!christianStatusNative&&!christianStatusBlank?christianStatus:undefined,
    christianStatusBlank},observedAt)));
+  }));
  }
 });
 function personTags(person){

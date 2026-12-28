@@ -23,7 +23,7 @@ interface SyncEnvironment {
     { body: { changes: { contactId: string; verifyOnly?: true }[] }; keys: Record<string, string> } | null;
   begin: (keys: Record<string, string>, readOnlyIds: string[]) => boolean;
   status: (ids: string[], state: string, message: string) => void;
-  settle: (results: SyncResult[], keys: Record<string, string>) => void;
+  settle: (results: SyncResult[], keys: Record<string, string>) => void | Promise<void>;
   banner: (kind: string, message: string) => void;
 }
 
@@ -63,8 +63,8 @@ function createTriageSyncController(env: SyncEnvironment) {
     coordinationError(): void {
       env.banner('absent', 'Could not save to the Sheet. Nothing new was sent.');
     },
-    releaseUnwritten(ids: string[], keys: Record<string, string> | null, message: string): void {
-      if (keys) env.settle(ids.map(contactId => ({ contactId, state: 'retry', notWritten: true, message })), keys);
+    async releaseUnwritten(ids: string[], keys: Record<string, string> | null, message: string): Promise<void> {
+      if (keys) await env.settle(ids.map(contactId => ({ contactId, state: 'retry', notWritten: true, message })), keys);
     },
     async retry(): Promise<void> {
       if (inflight) return;
@@ -219,12 +219,12 @@ function createTriageSyncController(env: SyncEnvironment) {
         const response = await env.fetch(env.origin + '/v1/changes', { method: 'POST',
           headers: { 'content-type': 'application/json', ...headers(), ...approval }, body: JSON.stringify({ ...next.body, changes: batch }) });
         if (response.status === 401) {
-          env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true, message: 'Sheet saving is not connected' })), keys);
+          await env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true, message: 'Sheet saving is not connected' })), keys);
           if (sentWrite) env.savePaused(null);
           helper = 'unknown'; await detect(); return;
         }
         if (response.status === 413) {
-          env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true,
+          await env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true,
             message: 'Too many changes to save at once.' })), keys);
           if (sentWrite) env.savePaused(null);
           readyBanner();
@@ -236,9 +236,9 @@ function createTriageSyncController(env: SyncEnvironment) {
           results.some(result => !result || !Object.hasOwn(keys, result.contactId) || typeof result.message !== 'string' ||
             !['saved', 'pending', 'conflict', 'retry', 'not-sent', 'next-batch'].includes(result.state))) {
           if (sentWrite) throw new Error('Write response could not be verified');
-          releaseUnwritten(ids, startedKeys, 'Could not check the Sheet; retrying.'); slower(); return;
+          await releaseUnwritten(ids, startedKeys, 'Could not check the Sheet; retrying.'); slower(); return;
         }
-        env.settle(results, keys);
+        await env.settle(results, keys);
         if (results.some(result => result.requiresReview === true)) { pause('unverified'); return; }
         const notSent = results.filter(result => result.state === 'not-sent');
         if (notSent.length) {
@@ -271,7 +271,8 @@ function createTriageSyncController(env: SyncEnvironment) {
           pause('unverified');
           return;
         }
-        releaseUnwritten(ids, startedKeys, 'Could not check the Sheet.');
+        try { await releaseUnwritten(ids, startedKeys, 'Could not check the Sheet.'); }
+        catch { coordinationError(); return; }
         env.banner('absent', 'The Sheet connection was lost.');
         wait(15000);
       }

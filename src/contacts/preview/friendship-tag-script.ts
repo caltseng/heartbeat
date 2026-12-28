@@ -315,8 +315,10 @@ else if(result.state==='conflict'&&request.previous){
 // Keep ambiguous submissions on hold across reloads until the owner reviews this exact draft.
 replaceVerification(id,request.marker,JSON.stringify({...JSON.parse(request.marker),conflict:sheetConflict(result,request.observedAfter)}));}
 else if(result.state==='saved'||result.state==='conflict')replaceVerification(id,request.marker,null);}
-function remember(id,value,observedAfter=Date.now()){try{const key=sheetCacheKey(data.spreadsheetId,data.selectedTab,id),raw=JSON.parse(localStorage.getItem(key)||'null');
-localStorage.setItem(key,JSON.stringify(mergeSheetCache(raw,value,observedAfter)));document.dispatchEvent(new Event('heartbeat-sheet-readback'));}
+async function remember(id,value,observedAfter=Date.now()){try{const key=sheetCacheKey(data.spreadsheetId,data.selectedTab,id);
+await withSheetCacheLock(key,()=>{const raw=JSON.parse(localStorage.getItem(key)||'null');
+localStorage.setItem(key,JSON.stringify(mergeSheetCache(raw,value,observedAfter)));});
+document.dispatchEvent(new Event('heartbeat-sheet-readback'));}
 catch{status('Could not keep the confirmed Sheet status.');}}
 function adopt(id,value,verified,observedAfter){const p=byId.get(id),next=verified?{verified}:{};
 if(validTags(value.tags)){p.tags=value.tags;tagRevision++;data.column=true;next.tags=value.tags;}
@@ -329,12 +331,14 @@ if(p.christianStatusNative||p.christianStatusBlank)data.faithColumn=true;
 next.christianStatus=p.christianStatusNative?value.christianStatus:null;
 next.unconfirmedChristianStatus=p.christianStatusUnconfirmed?value.christianStatus:null;
 next.christianStatusBlank=p.christianStatusBlank;}
-remember(id,next,observedAfter);}
+return remember(id,next,observedAfter);}
 function loadSheetCache(){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
-for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;let v=null;try{v=JSON.parse(localStorage.getItem(key));}catch(e){}
-if(!v||!byId.has(id)||typeof v.savedAt!=='string'){localStorage.removeItem(key);continue;}
+for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;const raw=localStorage.getItem(key);let v=null;try{v=JSON.parse(raw);}catch(e){}
+const discard=()=>void withSheetCacheLock(key,()=>{if(localStorage.getItem(key)===raw)localStorage.removeItem(key);})
+ .catch(()=>status('Could not check the pending Sheet status.'));
+if(!v||!byId.has(id)||typeof v.savedAt!=='string'){discard();continue;}
 if(typeof v.verified==='string')replaceVerification(id,v.verified,null);
-if(retrieved>Date.parse(v.savedAt)){localStorage.removeItem(key);continue;}
+if(retrieved>Date.parse(v.savedAt)){discard();continue;}
 const p=byId.get(id),tags=confirmedSheetTags(v,retrieved);if(tags){p.tags=tags;tagRevision++;data.column=true;}
 const faith=v.christianStatus??v.unconfirmedChristianStatus;
 if(data.faithReview&&(booleanStatus(faith)||v.christianStatusBlank===true)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){
@@ -932,7 +936,7 @@ if(!ids.length)return null;
 return {body:changeSet(ids,true,verify),keys:Object.fromEntries(ids.map(id=>[id,snapshot(id)]))};},
 status:(ids,kind,message)=>{for(const id of ids)if(state.drafts[id])
 sync.set(id,{state:kind,message:kind==='pending'&&verifying(id)?'Sheet save not confirmed yet':message,key:snapshot(id)});renderSync(ids);},
-settle:(results,keys)=>{for(const r of results){const id=r&&r.contactId,key=id?keys[id]:null;
+settle:async(results,keys)=>{for(const r of results){const id=r&&r.contactId,key=id?keys[id]:null;
 if(typeof key!=='string'||!byId.has(id))continue;
 const request=requests.get(id);
 if(request?.key!==key)continue;
@@ -946,7 +950,9 @@ if(r.state==='saved'){const value={};if(tagChange(sent))value.tags=sent.tags;
 if(sent.faith){value.christianStatus=sent.faith.after;value.christianStatusNative=!sent.faith.restoreBlank;
 value.christianStatusBlank=sent.faith.restoreBlank===true;}
 const at=r.observedAt,observed=Number.isFinite(at)&&at>=0&&at<=Date.now()?at:request.observedAfter;
-adopt(id,value,request.marker,observed);
+await adopt(id,value,request.marker,observed);
+if(changedElsewhere(id)||snapshot(id)!==key){
+reconcileWrite(id,key,r);status('A choice changed while checking the Sheet. Reload to see its status.');continue;}
 delete state.drafts[id];
 if(persistDraft(id)){
 sync.set(id,{state:'saved',message:'Saved to Sheet',key:null,written:key});

@@ -6,6 +6,10 @@ const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH},MAXLEN=MAX_FRIENDSH
 const tagKey=${friendshipTagKey.toString()},validTag=${isFriendshipTag.toString()};
 const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
 const sheetCacheKey=(id,tab,person)=>SAVED+JSON.stringify([id,tab,person]);
+async function withSheetCacheLock(key,update){
+ if(!navigator.locks)throw new Error('This browser cannot coordinate confirmed Sheet updates.');
+ return navigator.locks.request(key,update);
+}
 const sheetFieldFresh=(value,stamp,retrieved)=>{
  if(!value||typeof value.savedAt!=='string'||retrieved>Date.parse(value.savedAt))return false;
  const observed=Date.parse(value[stamp]??value.savedAt);
