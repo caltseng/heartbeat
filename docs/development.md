@@ -40,7 +40,8 @@ npm run ci
   For settled layout in dump-DOM fixtures, finish decorative animations explicitly:
   the virtual time budget does not guarantee iframe animation frames.
 - CI runs four files at once (browser tests first), then `*.latency.test.ts` files
-  alone. Keep budgets and log samples; retry misses on fresh pages (at most five).
+  alone. Use the dot before `latency`; `*-latency.test.ts` runs concurrently.
+  Keep budgets and log samples; retry misses on fresh pages (at most five).
 - Use trusted DevTools input throughout cumulative layout-shift checks. DOM clicks
   and synthetic key events do not renew Chromium's recent-input window.
 - Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
