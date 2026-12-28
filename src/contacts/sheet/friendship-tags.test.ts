@@ -482,6 +482,7 @@ frame.onload=async()=>{
  const win=frame.contentWindow,$=id=>frame.contentDocument.getElementById(id);
  const faith=$('quick-faith'),summary=()=>$('quick-tag-line').textContent;
  const bridge=win.heartbeatTriageSyncBridge,a='contact-a',b='contact-b';
+ Object.defineProperty(win.navigator,'locks',{value:{request:async(_,update)=>update()}});
  const accept=()=>$('quick-accept').click(),change=id=>bridge.pending(10)?.body.changes.find(row=>row.contactId===id);
  const tab=id=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});$(id).click();});
  const control=(selector,id=b)=>frame.contentDocument.querySelector('[data-contact-id="'+id+'"] '+selector);
@@ -492,7 +493,7 @@ frame.onload=async()=>{
    const batch=bridge.pending(10);
    if(!batch)return;
    bridge.begin(batch.keys);
-   bridge.settle(batch.body.changes.map(({contactId,christianStatus})=>({contactId,state:'saved',
+   return bridge.settle(batch.body.changes.map(({contactId,christianStatus})=>({contactId,state:'saved',
      ...(wroteDefault&&christianStatus?.onlyIfBlank?{christianDefaultWritten:true}:{})})),batch.keys);
  };
  const both=(id,tag)=>{
@@ -515,6 +516,7 @@ frame.onload=async()=>{
    bridge.settle([{contactId:b,state:'conflict',message:'Tags changed.',
      current:{tags:['Later'],christianStatus:false,christianStatusNative:false,christianStatusBlank:true}}],keys);
    $('tag-queue-done').click();control('[data-role="sync-discard"]').click();
+   await new Promise(resolve=>setTimeout(resolve,0));
    reopen();
    checks.tookSheetTags=!change(b);
    phase=2;await tab('tag-quick-link');win.location.reload();return;
@@ -536,7 +538,7 @@ frame.onload=async()=>{
      $('quick-chips').querySelector('[data-quick-tag="nj"]').classList.contains('suggested')&&
      !faith.classList.contains('suggested')&&summary()==='No tags chosen · 2 suggested';
    $('quick-undo').click();
-   accept();settle(false);$('quick-undo').click();
+   accept();await settle(false);$('quick-undo').click();
    const tagsOnly=change('contact-a');
    checks.undoPreservesOwnerSheetTrue=tagsOnly?.before.join()==='MCCC'&&tagsOnly.after.length===0&&
      !tagsOnly.christianStatus&&faith.getAttribute('aria-pressed')==='true';
@@ -547,17 +549,17 @@ frame.onload=async()=>{
    await tab('tag-all-tab');
    $('tag-queue-all').click();
    control('[data-tag-key="mccc"]',a).click();control('[data-role="done"]',a).click();
-   settle();
+   await settle();
    reopen(a);
    control('[data-tag-key="later"]',a).click();control('[data-role="done"]',a).click();
-   settle();
+   await settle();
    $('tag-undo').click();$('tag-undo').click();$('tag-undo').click();
    const inverse=change(a);
    checks.laterTagSaveKeepsFirstWriteEvidence=inverse?.before.slice().sort().join()==='Later,MCCC'&&
      inverse.after.length===0&&inverse.christianStatus?.restoreBlank===true;
    control('[data-role="faith"]',a).click();control('[data-role="done"]',a).click();
    checks.recheckingCancelsPendingClear=change(a)?.after.length===0&&!change(a).christianStatus;
-   settle();
+   await settle();
    $('tag-undo').click();$('tag-undo').click();
    const restored=change(a)?.christianStatus;
    checks.rebaseKeepsBlankRestore=restored?.before===true&&restored.after===false&&
@@ -570,7 +572,7 @@ frame.onload=async()=>{
    await tab('tag-all-tab');
    reopen();
    control('[data-tag-key="nj"]').click();control('[data-role="done"]').click();
-   settle();
+   await settle();
    $('tag-undo').click();$('tag-undo').click();
    const restored=change(b);
    checks.rebaseKeepsBlankOnlyGuard=restored?.before.join()==='Work'&&restored.after.slice().sort().join()==='NJ,Work'&&
@@ -594,11 +596,11 @@ frame.onload=async()=>{
  checks.acceptDoesNotShiftControls=bounds()===before&&win.scrollY===scroll;
  $('quick-undo').click();
  checks.undoRestoresBothSuggestions=!change('contact-a')&&faith.classList.contains('suggested');
- accept();settle();$('quick-undo').click();
+ accept();await settle();$('quick-undo').click();
  const inverse=change('contact-a'),status=inverse?.christianStatus;
  checks.undoWritesBlankWithTags=inverse?.before.join()==='MCCC'&&inverse.after.length===0&&
    status?.before===true&&status.after===false&&status.restoreBlank===true&&status.expectedTags.join()==='MCCC';
- settle();
+ await settle();
  checks.readBackBlankSuggestsAgain=!change('contact-a')&&faith.classList.contains('suggested')&&
    faith.getAttribute('aria-pressed')==='false';
  faith.click();faith.click();
@@ -1268,6 +1270,7 @@ const checks={};
 let phase=0;
 frame.onload=async()=>{
  const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),storage=win.localStorage;
+ Object.defineProperty(win.navigator,'locks',{value:{request:async(_,update)=>update()}});
  const name=()=>$('quick-name').textContent,click=id=>$(id).click(),chips=()=>[...$('quick-chips').querySelectorAll('button')];
  const key=(key,extra={})=>$('quick-name').dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}));
  const select=value=>{$('quick-round').value=value;$('quick-round').dispatchEvent(new win.Event('change'));};
@@ -1275,10 +1278,10 @@ frame.onload=async()=>{
  const draft=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id);
  const localTags=id=>JSON.parse(storage.getItem('heartbeat.friendshipTagDraft.v1:'+
    JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id])))?.tags;
- const pick=id=>{
+ const pick=(id,action)=>{
    const card=$('tag-page').querySelector('[data-contact-id="'+id+'"] .tag-pick');
    if(!card)throw new Error('Expected triage card for '+id+' in phase '+phase+
-     '; found '+[...$('tag-page').children].map(item=>item.dataset.contactId).join());
+     ' ('+action+'); found '+[...$('tag-page').children].map(item=>item.dataset.contactId).join());
    card.click();
  };
  const timers=new Map(),nativeTimeout=win.setTimeout,nativeClear=win.clearTimeout;
@@ -1305,14 +1308,15 @@ frame.onload=async()=>{
    checks.racingAttemptsHaveDifferentGuards=bridge.begin(keys,[id])&&peer.begin({[id]:peer.pending(200).keys[id]},[id]);
    const marker='heartbeat.friendshipTagSheetPending.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
    const duplicate=storage.getItem(marker);
-   bridge.settle([{contactId:id,state:'saved'}],keys);
+   await bridge.settle([{contactId:id,state:'saved'}],keys);
    checks.oldResultCannotClearLaterAttempt=draft(id)!==undefined&&storage.getItem(marker)===duplicate;
    await new Promise(resolve=>{twin.onload=resolve;twin.contentWindow.location.reload();});
    const reloaded=twin.contentWindow.heartbeatTriageSyncBridge;
    const retry={[id]:reloaded.pending(200).keys[id]};
    checks.canRecoverAfterLostDuplicateResponse=reloaded.begin(retry,[id]);
    const confirmed=storage.getItem(marker);
-   reloaded.settle([{contactId:id,state:'saved'}],retry);
+   Object.defineProperty(twin.contentWindow.navigator,'locks',{value:{request:async(_,update)=>update()}});
+   await reloaded.settle([{contactId:id,state:'saved'}],retry);
    checks.readbackClearsReloadedDraft=!twin.contentWindow.heartbeatFriendshipTagChanges().changes.some(c=>c.contactId===id)&&
      storage.getItem(marker)===null;
    storage.setItem(marker,confirmed);
@@ -1349,7 +1353,7 @@ frame.onload=async()=>{
    const retry=bridge.pending(200);
    checks.retryPreservesDraft=retry.keys[id]===eligible.keys[id]&&retry.body.changes.some(row=>row.contactId===id&&row.verifyOnly);
    bridge.begin({[id]:retry.keys[id]},[id]);
-   bridge.settle([{contactId:id,state:'saved'}],eligible.keys);
+   await bridge.settle([{contactId:id,state:'saved'}],eligible.keys);
    checks.recapReadback=draft(id)===undefined&&!$('quick-message').textContent.includes('Saved to Sheet');
    click('quick-undo');click('quick-undo');
    checks.undoChristianAfterReadback=$('quick-faith').getAttribute('aria-pressed')==='false'&&!bridge.pending(200)?.keys[id];
@@ -1460,22 +1464,23 @@ frame.onload=async()=>{
  key('z');checks.undoTag=localTags(a)===undefined;
  key('1');key('2');await go(triage);click('tag-undo');await go(()=>click('tag-quick-link'));key('z');
  checks.triageUndoKeepsQuickUndo=localTags(a)===undefined;
- key('1');key('Enter');key('1');await go(triage);click('tag-queue-drafts');pick(b);click('tag-revert');
+ key('1');key('Enter');key('1');await go(triage);click('tag-queue-drafts');pick(b,'discard draft');click('tag-revert');
  await go(()=>click('tag-quick-link'));key('z');key('z');
  checks.triageDiscardKeepsEarlierQuickUndo=name()==='Ada Fixture'&&localTags(a)===undefined&&localTags(b)===undefined;
  for(const role of ['sync-keep','sync-discard']){
    key('1');key('Enter');key('1');key('Enter');
    const bridge=win.heartbeatTriageSyncBridge,keys={[b]:bridge.pending(200).keys[b]};
    bridge.begin(keys);bridge.settle([{contactId:b,state:'conflict',message:'Review the Sheet value.',current:{tags:[]}}],keys);
-   await go(triage);click('tag-queue-drafts');pick(b);
+   await go(triage);click('tag-queue-drafts');pick(b,role);
    checks[role+'AvailableAfterDone']=!!doc.querySelector('[data-contact-id="'+b+'"] [data-role="reopen"]');
    doc.querySelector('[data-contact-id="'+b+'"] [data-role="'+role+'"]').click();
+   await new Promise(resolve=>setTimeout(resolve,0));
    click('tag-queue-done');doc.querySelector('[data-contact-id="'+b+'"] [data-role="reopen"]').click();
    await go(()=>click('tag-quick-link'));key('z');key('z');
    checks[role+'KeepsEarlierQuickUndo']=name()==='Ada Fixture'&&!draft(a)&&
      (role==='sync-keep'?draft(b)?.after.join()==='Westside':!draft(b));
    if(role==='sync-keep'){
-     await go(triage);click('tag-queue-drafts');pick(b);click('tag-revert');await go(()=>click('tag-quick-link'));
+     await go(triage);click('tag-queue-drafts');pick(b,'discard kept draft');click('tag-revert');await go(()=>click('tag-quick-link'));
    }
  }
  await go(triage);click('tag-queue-uncategorized');pick(a);click('tag-skip');await go(()=>click('tag-quick-link'));
@@ -1583,7 +1588,7 @@ test('Quick tag revisits Done and Skipped cards without losing the round positio
   fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Westside', 'Neighbors'] }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');
-frame.onload=()=>{
+frame.onload=async()=>{
  const win=frame.contentWindow,doc=win.document,$=id=>doc.getElementById(id),storage=win.localStorage;
  const match=win.matchMedia.bind(win);
  win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:true}:match(query);
@@ -1600,7 +1605,8 @@ frame.onload=()=>{
  choice('westside').click();$('quick-faith').click();const faith=pressed($('quick-faith'));primary.click();
  const sent=bridge.pending(10),aReview=review(a),bName=heading.textContent;
  const keys={[a]:sent.keys[a]};
- bridge.begin(keys);bridge.settle([{contactId:a,state:'saved'}],keys);
+ Object.defineProperty(win.navigator,'locks',{value:{request:async(_,update)=>update()}});
+ bridge.begin(keys);await bridge.settle([{contactId:a,state:'saved'}],keys);
  choice('neighbors').click();$('quick-skip').click();
  const cName=heading.textContent,progress=$('quick-progress').textContent;
  const swipe=(endX,endY)=>{
@@ -1917,7 +1923,8 @@ frame.onload=async()=>{
  const bridge=win.heartbeatTriageSyncBridge,pending=bridge.pending(10),keys={'contact-a':pending.keys['contact-a']};
  bridge.begin(keys);bridge.status(['contact-a'],'waiting-for-approval','Saving');
  checks.doneWaiting=name()==='Cy <b>Fixture</b>'&&$('quick-notice').hidden;
- bridge.settle([{contactId:'contact-a',state:'saved'}],keys);
+ Object.defineProperty(win.navigator,'locks',{value:{request:async(_,update)=>update()}});
+ await bridge.settle([{contactId:'contact-a',state:'saved'}],keys);
  checks.doneSaved=$('quick-notice').hidden&&$('quick-message').textContent==='';
  key('s');checks.skipShortcut=$('quick-card').hidden&&skip('contact-c')==='1';
  await go(()=>$('tag-all-tab').click());
@@ -2114,8 +2121,9 @@ test('browser Sheet sync sends only tag and status drafts, keeps conflicts unwri
   runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
 let phase=0;const checks={};
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),bridge=win.heartbeatTriageSyncBridge;
+Object.defineProperty(win.navigator,'locks',{value:{request:async(_,update)=>update()}});
 const button=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text);
 const contactControl=(role,id='contact-b')=>doc.querySelector('[data-contact-id="'+id+'"] [data-role="'+role+'"]');
 if(phase===0){
@@ -2145,18 +2153,19 @@ bridge.settle([{contactId:'contact-b',state:'conflict',message:'The Sheet change
 checks.conflict=$('tag-state').textContent.startsWith('Conflict')&&bridge.pending(10)===null&&
   button('Keep my draft')!==undefined&&button('Use Sheet value')!==undefined;
 button('Keep my draft').click();
+await new Promise(resolve=>setTimeout(resolve,0));
 const kept=bridge.pending(10);
 checks.kept=kept!==null&&JSON.stringify(kept.body.changes)==='[{"contactId":"contact-b","before":["Gym"],"after":["Work"]}]';
 bridge.begin(kept.keys);
 $('tag-new').value='Later';$('tag-add').click();
 checks.editsWaitForReadback=$('tag-status').textContent.includes('Wait for the Sheet save to be confirmed')&&
   win.heartbeatFriendshipTagChanges().changes[0]?.after.join()==='Work';
-bridge.settle([{contactId:'contact-b',state:'saved',message:'Saved'}],kept.keys);
+await bridge.settle([{contactId:'contact-b',state:'saved',message:'Saved'}],kept.keys);
 $('tag-new').value='Later';$('tag-add').click();
 const rest=bridge.pending(10);
 checks.editUsesReadback=rest!==null&&JSON.stringify(rest.body.changes)==='[{"contactId":"contact-b","before":["Work"],"after":["Work","Later"]}]';
 bridge.begin(rest.keys);
-bridge.settle([{contactId:'contact-b',state:'saved',message:'Saved'}],rest.keys);
+await bridge.settle([{contactId:'contact-b',state:'saved',message:'Saved'}],rest.keys);
 checks.saved=bridge.pending(10)===null&&win.heartbeatFriendshipTagChanges().changes.length===0;
 const contact=JSON.parse($('friendship-tag-data').textContent).contacts.find(person=>person.id==='contact-b');
 $('tag-queue-all').click();
@@ -2165,7 +2174,7 @@ checks.statusStaged=bridge.pending(10)===null;
 contactControl('done').click();
 const marked=bridge.pending(10);
 bridge.begin(marked.keys);
-bridge.settle([{contactId:contact.id,state:'saved'}],marked.keys);
+await bridge.settle([{contactId:contact.id,state:'saved'}],marked.keys);
 $('tag-undo').click();
 const restorePerson=win.heartbeatChartPreferences.directoryChoice(contact.businessTag,contact.businessBasis).change(true);
 const draftKey='heartbeat.friendshipStatusDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",contact.id]);
@@ -2182,6 +2191,7 @@ bridge.begin(undoWrite.keys,['contact-b']);
 bridge.settle([{contactId:contact.id,state:'conflict',message:'The Sheet status cell is blank.',
   current:{christianStatus:false,christianStatusNative:false}}],undoWrite.keys);
 button('Use Sheet value').click();
+await new Promise(resolve=>setTimeout(resolve,0));
 checks.blankSheetValueAdopted=win.localStorage.getItem(draftKey)===null&&bridge.pending(10)===null&&
   contactControl('faith').checked===false;
 phase=1;win.location.reload();return;}
@@ -2217,7 +2227,7 @@ contactControl('done').click();
 const mixed=bridge.pending(10),tagOnly=mixed?.body.changes.find(row=>row.contactId==='contact-b');
 checks.tagOnlyReadback=tagOnly?.after.includes('New tag')&&!tagOnly.christianStatus&&bridge.begin(mixed.keys);
 win.Date.now=()=>Date.parse('2026-12-02T12:01:00.000Z');
-bridge.settle([
+await bridge.settle([
   {contactId:'contact-a',state:'saved',observedAt:Date.parse('2026-12-02T11:59:45.000Z')},
   {contactId:'contact-b',state:'saved',observedAt:Date.parse('2026-12-02T12:00:30.000Z')}
 ],mixed.keys);
@@ -2255,9 +2265,10 @@ test('rebuilt triage waits for serialized Sheet read-back before reconciling an 
   runChecks(path.join(folder, 'browser.html'), `
 const pages=${JSON.stringify(pages)},frame=document.createElement('iframe'),checks={};
 let phase=0;
-frame.onload=()=>{
+frame.onload=async()=>{
  const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
  const bridge=win.heartbeatTriageSyncBridge,a='contact-a',b='contact-b';
+ Object.defineProperty(win.navigator,'locks',{value:{request:async(_,update)=>update()}});
  const card=(id,selector)=>doc.querySelector('[data-contact-id="'+id+'"] '+selector);
  const pending=id=>bridge.pending(10)?.body.changes.find(row=>row.contactId===id);
  const keyFor=(kind,id)=>'heartbeat.'+kind+'.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
@@ -2302,6 +2313,7 @@ frame.onload=()=>{
    checks.conflictStaysOnHoldAcrossReload=pending(b)===undefined&&!!keep;
    phase++;frame.src=pages[4];return;
  }else{
+   win.Date.now=()=>Date.parse('2099-01-02T00:01:00.000Z');
    $('tag-queue-drafts').click();
    const refresh={[b]:bridge.pending(10).keys[b]};
    checks.newSnapshotCannotAdoptStaleConflict=!card(b,'[data-role="sync-discard"]')&&pending(b)?.verifyOnly===true&&bridge.begin(refresh,[b]);
@@ -2309,6 +2321,7 @@ frame.onload=()=>{
    checks.refreshRetriesOnlyRead=pending(b)?.verifyOnly===true&&!bridge.begin(refresh)&&bridge.begin(refresh,[b]);
    bridge.settle([{contactId:b,state:'conflict',message:'Latest Sheet read',current:{tags:['Latest value']}}],refresh);
    card(b,'[data-role="sync-keep"]').click();
+   await new Promise(resolve=>setTimeout(resolve,0));
    checks.keepPreservesUnreadField=!verifying(b)&&$('tag-status').textContent.includes('unread field remains a draft')&&
      JSON.parse(win.localStorage.getItem(keyFor('friendshipTagDraft',b)))?.base.join()==='Latest value';
    const retry=pending(b);
@@ -2316,7 +2329,7 @@ frame.onload=()=>{
      retry?.christianStatus.before===false&&retry?.christianStatus.after===true&&!retry?.verifyOnly;
    const key={[a]:bridge.pending(10).keys[a]};
    checks.newSnapshotWaitsForHelper=verifying(a)&&pending(a)?.verifyOnly===true&&bridge.begin(key,[a]);
-   bridge.settle([{contactId:a,state:'saved'}],key);
+   await bridge.settle([{contactId:a,state:'saved'}],key);
    checks.helperReadbackConfirmsFaith=!verifying(a)&&pending(a)===undefined;
    $('tag-queue-done').click();card(a,'[data-role="reopen"]').click();
    $('tag-queue-all').click();card(a,'[data-role="faith"]').click();
@@ -2330,9 +2343,11 @@ frame.onload=()=>{
    bridge.settle([{contactId:b,state:'conflict',message:'Latest Sheet read',current:{tags:['Other value']}}],conflictKey);
    $('tag-queue-drafts').click();
    card(b,'[data-role="sync-discard"]').click();
+   await new Promise(resolve=>setTimeout(resolve,0));
    checks.usingAvailableValueDoesNotAutoWriteUnreadField=verifying(b)&&pending(b)===undefined&&
      $('tag-status').textContent.includes('unread field remains a draft');
    card(b,'[data-role="sync-keep"]').click();
+   await new Promise(resolve=>setTimeout(resolve,0));
    checks.useSheetKeepsUnreadField=pending(b)?.before.length===0&&pending(b)?.after.length===0&&
      pending(b)?.christianStatus.after===true&&$('tag-status').textContent.includes('unread field remains a draft');
    finishBrowserCheck(checks);return;

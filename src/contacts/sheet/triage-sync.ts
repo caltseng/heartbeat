@@ -190,25 +190,35 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
   });
 }
 
-interface CurrentRow { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean; enteredStatus: EnteredCell }
+interface CurrentRow<T = string[]> { tags: T; tagsNative: boolean; status: unknown; statusColumn: boolean; enteredStatus: EnteredCell }
 
 // Current explicit tags and status cell for each stable Contact ID in a fresh read.
+function currentRows(values: unknown[][], entered: EnteredCell[][] | undefined, ids: ReadonlySet<string>): Map<string, CurrentRow<string[] | undefined>>;
+function currentRows(values: unknown[][], entered?: EnteredCell[][]): Map<string, CurrentRow>;
 function currentRows(values: unknown[][], entered?: EnteredCell[][], ids?: ReadonlySet<string>) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
   const readable = readableSheet(headers), legacyFaith = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
   const marker = headers.indexOf(MERGED_INTO_COLUMN);
-  const rows = new Map<string, CurrentRow>();
+  const rows = new Map<string, CurrentRow<string[] | undefined>>();
   for (const [index, cells] of values.slice(1).entries()) {
     const contactId = cells[id];
     if (typeof contactId !== 'string' || contactId === '' || ids && !ids.has(contactId) || isMergedRow(cells, marker)) continue;
-    rows.set(contactId, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags], readable),
+    let parsedTags: string[] | undefined = [];
+    if (tags >= 0) {
+      try { parsedTags = parseFriendshipTags(cells[tags], readable); }
+      catch (error) {
+        if (!ids || errorCode(error) !== 'invalid_sheet') throw error;
+        parsedTags = undefined;
+      }
+    }
+    rows.set(contactId, { tags: parsedTags,
       tagsNative: tags >= 0, status: status < 0 ? '' : sheetFaith(cells[status], cells[legacyFaith]) ?? '', statusColumn: status >= 0,
       enteredStatus: entered?.[index + 1]?.[status] ?? null });
   }
   return rows;
 }
-const currentStatusOf = (row: CurrentRow) => ({
+const currentStatusOf = (row: Omit<CurrentRow, 'tags'>) => ({
   christianStatus: isStatusCell(row.status) || isFormattedChristianStatus(row.status) ? parseChristianStatus(row.status) : false,
   christianStatusNative: typeof row.status === 'boolean' && (row.enteredStatus === null || row.enteredStatus === row.status),
   ...(row.statusColumn && row.status === '' && (row.enteredStatus === null || row.enteredStatus === '') ?
@@ -993,13 +1003,15 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     const removedContactId = applied && created ? entry.cells.find(cell => cell.key)?.key?.value : undefined;
     if (typeof removedContactId === 'string') createdRows.delete(removedContactId);
-    let restoredTags: { savedAt: string; contacts: { contactId: string; current: ReturnType<typeof currentOf> | null }[] } | undefined;
+    let restoredTags: { savedAt: string; contacts: { contactId: string;
+      current: (Omit<ReturnType<typeof currentOf>, 'tags'> & { tags?: string[] }) | null }[] } | undefined;
     if (applied && entry.kind === 'tags') {
       const ids = new Set(entry.cells.flatMap(cell => cell.key ? [cell.key.value] : []));
       const rows = currentRows(restored, entered, ids);
       restoredTags = { savedAt: retrievedAt, contacts: [...ids].map(contactId => {
         const row = rows.get(contactId);
-        return { contactId, current: row ? currentOf(row) : null };
+        return { contactId, current: row ? { ...(row.tags ? { tags: row.tags } : {}),
+          ...(row.statusColumn ? currentStatusOf(row) : {}) } : null };
       }) };
     }
     return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}),

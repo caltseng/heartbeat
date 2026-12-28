@@ -274,10 +274,11 @@ if(sheetCache)document.addEventListener('heartbeat-sheet-undo',({detail})=>{
   let previous=null;try{previous=JSON.parse(raw);}catch{ /* An invalid cache entry can be replaced by the verified read-back. */ }
   if(!current){if(!(Date.parse(previous?.savedAt)>observedAt))localStorage.removeItem(key);return;}
   const {tags,christianStatus,christianStatusNative,christianStatusBlank}=current;
-  localStorage.setItem(key,JSON.stringify(mergeSheetCache(previous,{tags,
+  localStorage.setItem(key,JSON.stringify(mergeSheetCache(previous,{...(validTags(tags)?{tags}:{}),
+   ...(typeof christianStatus==='boolean'?{
    christianStatus:christianStatusNative?christianStatus:undefined,
    unconfirmedChristianStatus:!christianStatusNative&&!christianStatusBlank?christianStatus:undefined,
-   christianStatusBlank},observedAt)));
+   christianStatusBlank}: {})},observedAt)));
   }));
  }
 });

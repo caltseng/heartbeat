@@ -145,6 +145,8 @@ async function drawSaves(){
      if(result.removedContactId)document.dispatchEvent(new CustomEvent('heartbeat-contact-removed',{detail:result.removedContactId}));
      if(result.state==='saved')await notifySheetUndo(result);
      savesStatus.textContent=result.state==='saved'?(save.kind==='tags'||save.kind==='contact'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
+     if(result.restoredTags?.contacts.some(({current})=>current&&!Array.isArray(current.tags)))
+      savesStatus.textContent+=' Some tags could not be read from the Sheet.';
     }catch(error){savesStatus.textContent=error.message;}
     await drawSaves();void sheetStatus();
    };

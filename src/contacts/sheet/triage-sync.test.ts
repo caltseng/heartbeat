@@ -1295,6 +1295,25 @@ test('a tag-only Undo does not confirm formula-derived Christian status as a che
     current: { tags: [], christianStatus: true, christianStatusNative: false } }]);
 });
 
+test('status-only Undo reports the restored status even if the same contact has unreadable tags', async t => {
+  let undoing = false;
+  const sheet = fakeSheet({ afterWrite: values => { if (undoing) values[1][TAGS] = 'invalid JSON'; } });
+  sheet.values[1][STATUS] = false;
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const post = (urlPath: string, value: unknown) => request(port, { method: 'POST', path: urlPath,
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
+  assert.equal(JSON.parse((await post('/v1/changes', body([{ ...ada, after: [] }]))).body).results[0].state, 'saved');
+  const [save] = JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+  undoing = true;
+  const response = await post('/v1/saves/undo', { id: save.id });
+  assert.equal(response.status, 200);
+  const result = JSON.parse(response.body);
+  assert.deepEqual([result.state, sheet.values[1][TAGS], sheet.values[1][STATUS]], ['saved', 'invalid JSON', false]);
+  assert.deepEqual(result.restoredTags.contacts, [{ contactId: ada.contactId,
+    current: { christianStatus: false, christianStatusNative: true } }]);
+});
+
 function fakeMergeSheet(t: Parameters<typeof tempFolder>[0], options: Parameters<typeof fakeSheet>[0] = {}) {
   const folder = tempFolder(t, 'heartbeat-merge-'), triageFile = path.join(folder, 'triage.html');
   const edits = openEditStore(path.join(folder, 'edits.jsonl'));

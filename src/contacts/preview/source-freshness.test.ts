@@ -848,6 +848,9 @@ await delayedUndo;
 await dispatchUndo('2026-12-07T00:00:40Z',null);
 checks.newer=JSON.parse(store().getItem(target)).christianStatus===false
  &&JSON.parse(store().getItem(target)).tags[0]==='Band';
+await dispatchUndo('2026-12-07T00:03:30Z',{christianStatus:true,christianStatusNative:true});
+const partial=JSON.parse(store().getItem(target));
+checks.partial=partial.tags[0]==='Band'&&partial.tagsSavedAt==='2026-12-07T00:03:00Z'&&partial.christianStatus===true;
 doc=await open(dashboard);
 const tags=dashboardTags();
 checks.dashboard=tags.includes('Band')&&!tags.includes('Undo me')&&!tags.includes('Choir');
