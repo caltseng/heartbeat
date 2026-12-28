@@ -789,7 +789,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
     if (exact?.merge) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
     try { receipt({ kind: 'helper-cell-readback', at: now(), applied }); } catch { /* The write receipt holds the prior values. */ }
-    return { applied, declined, selected, table };
+    return { applied, declined, selected, table, retrievedAt: live.retrievedAt, entered: live.entered };
   }
 
   function exactGrid({ sheetId, values, entered }: ReturnType<typeof readOnce>): MergeGrid {
@@ -981,7 +981,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
     if (entry.kind === 'household' && table && !householdUndoPreservesMembership(table, selected.values, plan.cells))
       return { state: 'conflict', message: 'Undo would change other household memberships. Nothing was undone.' };
-    const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
+    const { applied, declined, selected: restored, retrievedAt, entered } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
       entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
       created ? { width: selected.width } : undefined);
     const message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
@@ -991,10 +991,17 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     const removedContactId = applied && created ? entry.cells.find(cell => cell.key)?.key?.value : undefined;
     if (typeof removedContactId === 'string') createdRows.delete(removedContactId);
-    const restoredContactIds = applied && entry.kind === 'tags'
-      ? [...new Set(entry.cells.flatMap(cell => cell.key ? [cell.key.value] : []))] : undefined;
+    let restoredTags: { savedAt: string; contacts: { contactId: string; current: ReturnType<typeof currentOf> | null }[] } | undefined;
+    if (applied && entry.kind === 'tags') {
+      const rows = currentRows(restored, entered);
+      const ids = new Set(entry.cells.flatMap(cell => cell.key ? [cell.key.value] : []));
+      restoredTags = { savedAt: retrievedAt, contacts: [...ids].map(contactId => {
+        const row = rows.get(contactId);
+        return { contactId, current: row ? currentOf(row) : null };
+      }) };
+    }
     return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}),
-      ...(restoredContactIds ? { restoredContactIds } : {}),
+      ...(restoredTags ? { restoredTags } : {}),
       ...(applied && created ? { removedContactId } : {}) };
   }
 

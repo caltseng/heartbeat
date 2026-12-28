@@ -333,7 +333,7 @@ function contactSaved(area,person,prior,saveId,message){
  note.append(' ',undo);area.append(note);
 }
 function notifySheetUndo(result){
- document.dispatchEvent(new CustomEvent('heartbeat-sheet-undo',{detail:result.restoredContactIds}));
+ document.dispatchEvent(new CustomEvent('heartbeat-sheet-undo',{detail:result.restoredTags}));
 }
 document.addEventListener('heartbeat-contact-drawn',event=>contactAdd(event.detail.area,event.detail.person));
 document.addEventListener('heartbeat-selection',event=>void drawHousehold(event.detail));

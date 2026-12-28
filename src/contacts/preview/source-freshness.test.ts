@@ -789,7 +789,7 @@ frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame
 `);
 });
 
-test('Sheet Undo clears confirmed tags for triage and the dashboard after reload', t => {
+test('Sheet Undo shows the verified restored tags for triage and the dashboard after reload', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'workspace-undo-tags-');
@@ -818,15 +818,20 @@ function dashboardTags(){
 }
 doc=await open(dashboard);
 checks.cached=dashboardTags().includes('Undo me');
-doc.dispatchEvent(new frame.contentWindow.CustomEvent('heartbeat-sheet-undo',{detail:['b']}));
-checks.scoped=store().getItem(target)===null&&store().getItem(otherTab)===saved&&store().getItem(otherContact)===saved;
+doc.dispatchEvent(new frame.contentWindow.CustomEvent('heartbeat-sheet-undo',{detail:{
+ savedAt:'2026-12-07T00:01:00Z',contacts:[{contactId:'b',current:{
+  tags:['Band'],christianStatus:false,christianStatusNative:true
+ }}]
+}}));
+checks.scoped=JSON.parse(store().getItem(target)).christianStatus===false
+ &&store().getItem(otherTab)===saved&&store().getItem(otherContact)===saved;
 doc=await open(dashboard);
 const tags=dashboardTags();
-checks.dashboard=tags.includes('Choir')&&!tags.includes('Undo me');
+checks.dashboard=tags.includes('Band')&&!tags.includes('Undo me')&&!tags.includes('Choir');
 doc=await open(triage);
 doc.getElementById('tag-queue-all').click();
 const row=doc.querySelector('#tag-page [data-contact-id="b"] .tag-card-summary');
-checks.triage=row?.textContent.includes('Choir')&&!row.textContent.includes('Undo me');
+checks.triage=row?.textContent.includes('Band')&&!row.textContent.includes('Undo me')&&!row.textContent.includes('Choir');
 finishBrowserCheck(checks);
 })();
 `);
