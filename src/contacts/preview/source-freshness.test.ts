@@ -808,6 +808,9 @@ const saved=JSON.stringify({savedAt:'2026-12-07T00:00:00Z',tags:['Undo me'],chri
 const target=key('Fixture People','b'),otherTab=key('Other tab','b'),otherContact=key('Fixture People','a');
 let doc=await open(dashboard);
 const store=()=>frame.contentWindow.localStorage;
+const dispatchUndo=(savedAt,current)=>doc.dispatchEvent(new frame.contentWindow.CustomEvent('heartbeat-sheet-undo',{
+ detail:{savedAt,contacts:[{contactId:'b',current}]}
+}));
 for(const cacheKey of [target,otherTab,otherContact])store().setItem(cacheKey,saved);
 function dashboardTags(){
  doc.querySelector('.app-find').click();
@@ -818,13 +821,13 @@ function dashboardTags(){
 }
 doc=await open(dashboard);
 checks.cached=dashboardTags().includes('Undo me');
-doc.dispatchEvent(new frame.contentWindow.CustomEvent('heartbeat-sheet-undo',{detail:{
- savedAt:'2026-12-07T00:01:00Z',contacts:[{contactId:'b',current:{
-  tags:['Band'],christianStatus:false,christianStatusNative:true
- }}]
-}}));
+dispatchUndo('2026-12-07T00:01:00Z',{tags:['Band'],christianStatus:false,christianStatusNative:true});
 checks.scoped=JSON.parse(store().getItem(target)).christianStatus===false
  &&store().getItem(otherTab)===saved&&store().getItem(otherContact)===saved;
+dispatchUndo('2026-12-07T00:00:30Z',{tags:['Delayed Undo'],christianStatus:true,christianStatusNative:true});
+dispatchUndo('2026-12-07T00:00:40Z',null);
+checks.newer=JSON.parse(store().getItem(target)).christianStatus===false
+ &&JSON.parse(store().getItem(target)).tags[0]==='Band';
 doc=await open(dashboard);
 const tags=dashboardTags();
 checks.dashboard=tags.includes('Band')&&!tags.includes('Undo me')&&!tags.includes('Choir');

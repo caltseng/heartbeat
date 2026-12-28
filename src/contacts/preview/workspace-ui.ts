@@ -265,15 +265,18 @@ ${SHEET_TAG_CACHE_SOURCE}
 const sheetCache=data.sheet&&Object.hasOwn(data.sheet,'retrievedAt')?data.sheet:null;
 const retrieved=Date.parse(sheetCache?.retrievedAt);
 if(sheetCache)document.addEventListener('heartbeat-sheet-undo',({detail})=>{
- if(!Array.isArray(detail?.contacts)||!Number.isFinite(Date.parse(detail.savedAt)))return;
+ const observedAt=Date.parse(detail?.savedAt);
+ if(!Array.isArray(detail?.contacts)||!Number.isFinite(observedAt))return;
  for(const {contactId,current} of detail.contacts){
   const key=sheetCacheKey(sheetCache.id,sheetCache.tab,contactId);
-  if(!current){localStorage.removeItem(key);continue;}
+  const raw=localStorage.getItem(key);
+  let previous=null;try{previous=JSON.parse(raw);}catch{ /* An invalid cache entry can be replaced by the verified read-back. */ }
+  if(!current){if(!(Date.parse(previous?.savedAt)>observedAt))localStorage.removeItem(key);continue;}
   const {tags,christianStatus,christianStatusNative,christianStatusBlank}=current;
-  localStorage.setItem(key,JSON.stringify({savedAt:detail.savedAt,tags,
+  localStorage.setItem(key,JSON.stringify(mergeSheetCache(previous,{tags,
    christianStatus:christianStatusNative?christianStatus:undefined,
    unconfirmedChristianStatus:!christianStatusNative&&!christianStatusBlank?christianStatus:undefined,
-   christianStatusBlank}));
+   christianStatusBlank},observedAt)));
  }
 });
 function personTags(person){

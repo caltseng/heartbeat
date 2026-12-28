@@ -316,15 +316,7 @@ else if(result.state==='conflict'&&request.previous){
 replaceVerification(id,request.marker,JSON.stringify({...JSON.parse(request.marker),conflict:sheetConflict(result,request.observedAfter)}));}
 else if(result.state==='saved'||result.state==='conflict')replaceVerification(id,request.marker,null);}
 function remember(id,value,observedAfter=Date.now()){try{const key=sheetCacheKey(data.spreadsheetId,data.selectedTab,id),raw=JSON.parse(localStorage.getItem(key)||'null');
-const old=raw&&typeof raw==='object'?raw:{},observed=new Date(observedAfter).toISOString();
-// A partial read-back must not advance another field's observation, including legacy cache entries.
-for(const [stamp,fields] of [['tagsSavedAt',['tags']],['faithSavedAt',['christianStatus','unconfirmedChristianStatus','christianStatusBlank']]]){
-if(Object.hasOwn(old,fields[0]))old[stamp]??=old.savedAt;
-if(!Object.hasOwn(value,fields[0])||Date.parse(old[stamp])>observedAfter)continue;
-for(const field of fields)old[field]=value[field];old[stamp]=observed;}
-if(value.verified)old.verified=value.verified;
-if(!(Date.parse(old.savedAt)>observedAfter))old.savedAt=observed;
-localStorage.setItem(key,JSON.stringify(old));document.dispatchEvent(new Event('heartbeat-sheet-readback'));}
+localStorage.setItem(key,JSON.stringify(mergeSheetCache(raw,value,observedAfter)));document.dispatchEvent(new Event('heartbeat-sheet-readback'));}
 catch{status('Could not keep the confirmed Sheet status.');}}
 function adopt(id,value,verified,observedAfter){const p=byId.get(id),next=verified?{verified}:{};
 if(validTags(value.tags)){p.tags=value.tags;tagRevision++;data.column=true;next.tags=value.tags;}
