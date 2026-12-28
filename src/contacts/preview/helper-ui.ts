@@ -143,8 +143,10 @@ async function drawSaves(){
      const result=await helperCall('/v1/saves/undo',{id:save.id});
      if(result.aliasRevision)showSheetMerges(result);
      if(result.removedContactId)document.dispatchEvent(new CustomEvent('heartbeat-contact-removed',{detail:result.removedContactId}));
+     if(result.state==='saved')await notifySheetUndo(result);
      savesStatus.textContent=result.state==='saved'?(save.kind==='tags'||save.kind==='contact'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
-     document.dispatchEvent(new Event('heartbeat-sheet-undo'));
+     if(result.restoredTags?.contacts.some(({current})=>current&&!Array.isArray(current.tags)))
+      savesStatus.textContent+=' Some tags could not be read from the Sheet.';
     }catch(error){savesStatus.textContent=error.message;}
     await drawSaves();void sheetStatus();
    };
@@ -327,10 +329,18 @@ function contactSaved(area,person,prior,saveId,message){
    if(result.state!=='saved'){note.firstChild.textContent=result.message;undo.disabled=false;return;}
    person.contact=prior;
    if(redrawContact(area,person))area.querySelector('.app-contact-status')?.replaceChildren('Undone in your Sheet.');
-   document.dispatchEvent(new Event('heartbeat-sheet-undo'));
+   await notifySheetUndo(result);
   }catch(error){note.firstChild.textContent=error.message;undo.disabled=false;}
  };
  note.append(' ',undo);area.append(note);
+}
+async function notifySheetUndo(result){
+ const pending=[];
+ document.dispatchEvent(new CustomEvent('heartbeat-sheet-undo',{detail:{
+  restoredTags:result.restoredTags,waitUntil:work=>pending.push(work)
+ }}));
+ try{await Promise.all(pending);}
+ catch{throw new Error('Undone in your Sheet, but the confirmed status could not be updated on this page.');}
 }
 document.addEventListener('heartbeat-contact-drawn',event=>contactAdd(event.detail.area,event.detail.person));
 document.addEventListener('heartbeat-selection',event=>void drawHousehold(event.detail));

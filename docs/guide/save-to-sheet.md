@@ -41,7 +41,8 @@ It restarts on failure. Find `sheet-helper.log` in
   If Heartbeat warns that rows moved during a write or that a write may have
   happened, check the Sheet and `triage-sync-receipts.jsonl` before choosing
   **Retry**. A moved row can leave a change on the wrong contact.
-- **Recent saves** lists writes. **Undo** restores unchanged cells.
+- **Recent saves** lists writes. **Undo** restores unchanged cells. After undoing
+  a tag or Christian status save, reload the page to see the change.
 - After interrupted household saves, **Check status** and review the Sheet.
   **Acknowledge** only dismisses the warning. Review existing households before
   choosing **Apply draft**.

@@ -11,7 +11,7 @@ import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { renderWorkspace } from './contact-dashboard.ts';
+import { renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { formatInstant, relativeAge, importSourceSection, freshnessSummary } from './source-freshness.ts';
 import { sourceCardState } from './source-attention.ts';
@@ -786,6 +786,112 @@ checks.removal=progress()==='1/2/1';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
+`);
+});
+
+test('Sheet Undo shows the verified restored tags for triage and the dashboard after reload', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-undo-tags-');
+  const snapshot = taggedSheet();
+  const triage = path.join(folder, 'triage.html'), dashboard = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null }));
+  fs.writeFileSync(dashboard, renderWorkspace({ snapshot, observations: null, suggestions: [] }).dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+(async()=>{
+const frame=document.createElement('iframe'),checks={};
+document.body.append(frame);
+const open=url=>new Promise(resolve=>{frame.onload=()=>resolve(frame.contentDocument);frame.src=url;});
+const triage=${JSON.stringify(pathToFileURL(triage).href)},dashboard=${JSON.stringify(pathToFileURL(dashboard).href)};
+const key=(tab,id)=>'heartbeat.friendshipTagSaved.v1:'+JSON.stringify(['fixture-sheet',tab,id]);
+const saved=JSON.stringify({savedAt:'2026-12-07T00:00:00Z',tags:['Undo me'],christianStatus:true});
+const target=key('Fixture People','b'),otherTab=key('Other tab','b'),otherContact=key('Fixture People','a');
+let doc=await open(dashboard);
+const store=()=>frame.contentWindow.localStorage;
+function dispatchUndo(savedAt,current){
+ const pending=[];
+ doc.dispatchEvent(new frame.contentWindow.CustomEvent('heartbeat-sheet-undo',{
+  detail:{restoredTags:{savedAt,contacts:[{contactId:'b',current}]},waitUntil:work=>pending.push(work)}
+ }));
+ return Promise.all(pending);
+}
+for(const cacheKey of [target,otherTab,otherContact])store().setItem(cacheKey,saved);
+function dashboardTags(){
+ doc.querySelector('.app-find').click();
+ const query=doc.getElementById('app-query');query.value='bo';
+ query.dispatchEvent(new frame.contentWindow.Event('input'));
+ doc.querySelector('#app-results .ui-row').click();
+ return doc.querySelector('.app-selection .app-tags').textContent;
+}
+doc=await open(dashboard);
+checks.cached=dashboardTags().includes('Undo me');
+let queue=Promise.resolve();
+const locks={request:(key,update)=>{
+ if(key!==target)throw Error('Undo used the wrong cache lock');
+ const work=queue.then(update);queue=work;return work;
+}};
+Object.defineProperty(frame.contentWindow.navigator,'locks',{value:locks});
+await dispatchUndo('2026-12-07T00:01:00Z',{tags:['Band'],christianStatus:false,christianStatusNative:true});
+checks.scoped=JSON.parse(store().getItem(target)).christianStatus===false
+ &&store().getItem(otherTab)===saved&&store().getItem(otherContact)===saved;
+let delayedUndo;
+await locks.request(target,async()=>{
+ const before=store().getItem(target);
+ delayedUndo=dispatchUndo('2026-12-07T00:02:00Z',{tags:['Delayed Undo'],christianStatus:true,christianStatusNative:true});
+ await Promise.resolve();
+ checks.locked=store().getItem(target)===before;
+ const newer=JSON.parse(before);
+ newer.savedAt=newer.tagsSavedAt=newer.faithSavedAt='2026-12-07T00:03:00Z';
+ store().setItem(target,JSON.stringify(newer));
+});
+await delayedUndo;
+await dispatchUndo('2026-12-07T00:00:40Z',null);
+checks.newer=JSON.parse(store().getItem(target)).christianStatus===false
+ &&JSON.parse(store().getItem(target)).tags[0]==='Band';
+await dispatchUndo('2026-12-07T00:03:30Z',{christianStatus:true,christianStatusNative:true});
+const partial=JSON.parse(store().getItem(target));
+checks.partial=partial.tags[0]==='Band'&&partial.tagsSavedAt==='2026-12-07T00:03:00Z'&&partial.christianStatus===true;
+doc=await open(dashboard);
+const tags=dashboardTags();
+checks.dashboard=tags.includes('Band')&&!tags.includes('Undo me')&&!tags.includes('Choir');
+doc=await open(triage);
+doc.getElementById('tag-queue-all').click();
+const row=doc.querySelector('#tag-page [data-contact-id="b"] .tag-card-summary');
+checks.triage=row?.textContent.includes('Band')&&!row.textContent.includes('Undo me')&&!row.textContent.includes('Choir');
+const win=frame.contentWindow,bridge=win.heartbeatTriageSyncBridge;
+Object.defineProperty(win.navigator,'locks',{value:locks});
+win.heartbeatLoadFriendshipTagChanges(JSON.stringify({
+ schemaVersion:1,dataClass:'synthetic',kind:'friendship-tag-changes',spreadsheetId:'fixture-sheet',
+ selectedTab:'Fixture People',idColumn:'Contact ID',sheetInputDigest:'a'.repeat(64),lastEditedAt:null,
+ changes:[{contactId:'b',before:['Band'],after:['Orchestra']}]
+}));
+doc.querySelector('#tag-page [data-contact-id="b"] [data-role="done"]')?.click();
+const draft=bridge?.pending(1);
+checks.beganSave=!!draft&&bridge.begin(draft.keys);
+if(checks.beganSave){
+ await dispatchUndo('2026-12-07T00:05:00Z',{tags:['Band'],christianStatus:false,christianStatusNative:true});
+ await bridge.settle([{contactId:'b',state:'saved',observedAt:Date.parse('2026-12-07T00:04:00Z')}],draft.keys);
+ doc.getElementById('tag-queue-done').click();
+ const settled=doc.querySelector('#tag-page [data-contact-id="b"] .tag-card-summary')?.textContent;
+ checks.lateSave=settled?.includes('Band')&&!settled.includes('Orchestra')&&JSON.parse(store().getItem(target)).tags[0]==='Band';
+ doc.querySelector('#tag-page [data-contact-id="b"] [data-role="reopen"]').click();
+ doc.getElementById('tag-queue-all').click();
+ doc.querySelector('#tag-page [data-contact-id="b"] .tag-pick').click();
+ doc.getElementById('tag-new').value='Orchestra';
+ doc.getElementById('tag-add').click();
+ doc.querySelector('#tag-page [data-contact-id="b"] [data-role="done"]').click();
+ const retry=bridge.pending(1);
+ checks.beganSecondSave=!!retry&&bridge.begin(retry.keys);
+ if(checks.beganSecondSave){
+  await dispatchUndo('2026-12-07T00:07:00Z',null);
+  await bridge.settle([{contactId:'b',state:'saved',observedAt:Date.parse('2026-12-07T00:06:00Z')}],retry.keys);
+  const removed=JSON.parse(store().getItem(target));
+  checks.removalRejectsLateSave=removed.tags===null&&removed.tagsSavedAt==='2026-12-07T00:07:00.000Z'&&
+   removed.christianStatus===null&&removed.faithSavedAt==='2026-12-07T00:07:00.000Z';
+ }
+}
+finishBrowserCheck(checks);
+})();
 `);
 });
 

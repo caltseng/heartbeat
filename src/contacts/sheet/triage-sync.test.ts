@@ -16,7 +16,7 @@ import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { LEGACY_FAITH_COLUMN, readableContactRows } from '../model/sheet-readable.ts';
-import { MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
+import { MERGE_ADDED_MAILBOXES_COLUMN, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { chartTag, LEGACY_CHART } from '../model/decision-keys.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
@@ -1260,6 +1260,8 @@ test('each save is listed for the page, and Undo restores prior cells only while
 
   const undone = JSON.parse((await post('/v1/saves/undo', { id: save.id })).body);
   assert.deepEqual([undone.state, sheet.values[1][TAGS], sheet.values[1][STATUS]], ['saved', '', '']);
+  assert.deepEqual(undone.restoredTags.contacts, [{ contactId: ada.contactId,
+    current: { tags: [], christianStatus: false, christianStatusNative: false, christianStatusBlank: true } }]);
   assert.equal(JSON.parse((await request(port, { path: '/v1/saves' })).body).saves[0].state, 'undone');
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: save.id })).body).state, 'conflict', 'a save is undone once');
 
@@ -1269,8 +1271,48 @@ test('each save is listed for the page, and Undo restores prior cells only while
   const writes = sheet.writes.length;
   const refused = JSON.parse((await post('/v1/saves/undo', { id: again.id })).body);
   assert.deepEqual([refused.state, sheet.writes.length, sheet.values[1][TAGS]], ['conflict', writes, '["Edited in the Sheet"]']);
+  assert.equal(refused.restoredTags, undefined);
   assert.match(refused.message, /changed since this save/);
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: 'missing' })).body).state, 'conflict');
+});
+
+test('a tag-only Undo does not confirm formula-derived Christian status as a checkbox', async t => {
+  let undoing = false;
+  const sheet = fakeSheet({ formula: { row: 1, column: STATUS, value: '=TRUE()' },
+    afterWrite: values => { if (undoing) values[2][TAGS] = 'invalid JSON'; } });
+  sheet.values[1][STATUS] = true;
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const post = (urlPath: string, value: unknown) => request(port, { method: 'POST', path: urlPath,
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
+  assert.equal(JSON.parse((await post('/v1/changes', body([{ contactId: ada.contactId, before: [], after: ['Work'] }]))).body)
+    .results[0].state, 'saved');
+  const [save] = JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+  undoing = true;
+  const undone = JSON.parse((await post('/v1/saves/undo', { id: save.id })).body);
+  assert.equal(undone.state, 'saved');
+  assert.deepEqual(undone.restoredTags.contacts, [{ contactId: ada.contactId,
+    current: { tags: [], christianStatus: true, christianStatusNative: false } }]);
+});
+
+test('status-only Undo reports the restored status even if the same contact has unreadable tags', async t => {
+  const values = rows();
+  values[0].push(MERGED_INTO_COLUMN);
+  values[1][STATUS] = false;
+  const sheet = fakeSheet({ initialValues: values });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const post = (urlPath: string, value: unknown) => request(port, { method: 'POST', path: urlPath,
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
+  assert.equal(JSON.parse((await post('/v1/changes', body([{ ...ada, after: [] }]))).body).results[0].state, 'saved');
+  const [save] = JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+  sheet.values[1][TAGS] = 'invalid JSON';
+  const response = await post('/v1/saves/undo', { id: save.id });
+  assert.equal(response.status, 200);
+  const result = JSON.parse(response.body);
+  assert.deepEqual([result.state, sheet.values[1][TAGS], sheet.values[1][STATUS]], ['saved', 'invalid JSON', false]);
+  assert.deepEqual(result.restoredTags.contacts, [{ contactId: ada.contactId,
+    current: { christianStatus: false, christianStatusNative: true } }]);
 });
 
 function fakeMergeSheet(t: Parameters<typeof tempFolder>[0], options: Parameters<typeof fakeSheet>[0] = {}) {

@@ -190,24 +190,35 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
   });
 }
 
-interface CurrentRow { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean; enteredStatus: EnteredCell }
+interface CurrentRow<T = string[]> { tags: T; tagsNative: boolean; status: unknown; statusColumn: boolean; enteredStatus: EnteredCell }
 
 // Current explicit tags and status cell for each stable Contact ID in a fresh read.
-function currentRows(values: unknown[][], entered?: EnteredCell[][]) {
+function currentRows(values: unknown[][], entered: EnteredCell[][] | undefined, ids: ReadonlySet<string>): Map<string, CurrentRow<string[] | undefined>>;
+function currentRows(values: unknown[][], entered?: EnteredCell[][]): Map<string, CurrentRow>;
+function currentRows(values: unknown[][], entered?: EnteredCell[][], ids?: ReadonlySet<string>) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
   const readable = readableSheet(headers), legacyFaith = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
   const marker = headers.indexOf(MERGED_INTO_COLUMN);
-  const rows = new Map<string, CurrentRow>();
+  const rows = new Map<string, CurrentRow<string[] | undefined>>();
   for (const [index, cells] of values.slice(1).entries()) {
-    if (typeof cells[id] !== 'string' || cells[id] === '' || isMergedRow(cells, marker)) continue;
-    rows.set(cells[id] as string, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags], readable),
+    const contactId = cells[id];
+    if (typeof contactId !== 'string' || contactId === '' || ids && !ids.has(contactId) || isMergedRow(cells, marker)) continue;
+    let parsedTags: string[] | undefined = [];
+    if (tags >= 0) {
+      try { parsedTags = parseFriendshipTags(cells[tags], readable); }
+      catch (error) {
+        if (!ids || errorCode(error) !== 'invalid_sheet') throw error;
+        parsedTags = undefined;
+      }
+    }
+    rows.set(contactId, { tags: parsedTags,
       tagsNative: tags >= 0, status: status < 0 ? '' : sheetFaith(cells[status], cells[legacyFaith]) ?? '', statusColumn: status >= 0,
       enteredStatus: entered?.[index + 1]?.[status] ?? null });
   }
   return rows;
 }
-const currentStatusOf = (row: CurrentRow) => ({
+const currentStatusOf = (row: Omit<CurrentRow, 'tags'>) => ({
   christianStatus: isStatusCell(row.status) || isFormattedChristianStatus(row.status) ? parseChristianStatus(row.status) : false,
   christianStatusNative: typeof row.status === 'boolean' && (row.enteredStatus === null || row.enteredStatus === row.status),
   ...(row.statusColumn && row.status === '' && (row.enteredStatus === null || row.enteredStatus === '') ?
@@ -760,7 +771,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function writeAndRead(cells: SavedCell[], sheetIds: Partial<Record<SavedTab, number>>,
     addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown,
-    exact?: { width: number; height?: number; merge?: NonNullable<SaveEntry['merge']>; state?: 'before' | 'after'; beforeSend?: () => void }) {
+    exact?: { width: number; height?: number; merge?: NonNullable<SaveEntry['merge']>; state?: 'before' | 'after'; beforeSend?: () => void },
+    readEntered = false) {
     const argumentsFor = (value: typeof values) => cellArgs(config.spreadsheetId, cells.map(cell =>
       ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column, value: value(cell), ...range(cell.tab) })),
     addSheet, exact && { width: exact.width, height: exact.height, sheetId: sheetIds.selected });
@@ -780,7 +792,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       if (errorCode(error) === 'gwscli_not_launched') { canWrite = false; throw error; }
       declined = error instanceof Error ? error.message : 'gwscli did not confirm the write.';
     }
-    const live = await read(sheetIds.selected ?? checkedGridId, exact !== undefined);
+    const live = await read(sheetIds.selected ?? checkedGridId, exact !== undefined || readEntered);
     const selected = live.values;
     const table = addSheet || sheetIds.households !== undefined ? readHouseholdTable() : null;
     const tabValues = (tab: SavedTab) => tab === 'selected' ? selected : table?.values ?? [];
@@ -789,7 +801,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
     if (exact?.merge) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
     try { receipt({ kind: 'helper-cell-readback', at: now(), applied }); } catch { /* The write receipt holds the prior values. */ }
-    return { applied, declined, selected, table };
+    return { applied, declined, selected, table, retrievedAt: live.retrievedAt, entered: live.entered };
   }
 
   function exactGrid({ sheetId, values, entered }: ReturnType<typeof readOnce>): MergeGrid {
@@ -969,7 +981,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return { state: 'conflict', message: 'The new contact row has changed. Nothing was undone.' };
     const marker = selected.values[0].indexOf(MERGED_INTO_COLUMN);
     if (!entry.merge && (marker >= 0 || entry.householdAliasTargets?.size)) {
-      const aliases = projectPreviewSheet(selected.bytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
+      const tags = selected.values[0].indexOf(FRIENDSHIP_TAGS_COLUMN);
+      // Unreadable tags do not affect alias topology or the exact cells guarded by undoPlan.
+      const aliasBytes = entry.kind === 'tags' && tags >= 0
+        ? workbookBytes(selected.values.map((row, index) => index === 0 ? row :
+          row.map((cell, column) => column === tags ? '' : cell)), selected.retrievedAt)
+        : selected.bytes;
+      const aliases = projectPreviewSheet(aliasBytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
       const currentTargets = new Map(aliases.map(({ id, targetId }) => [id, targetId]));
       const touched = new Set(entry.cells.flatMap(cell => cell.tab === 'selected' && cell.key ? [cell.key.value] : []));
       if ([...touched].some(id => currentTargets.get(id) !== entry.householdAliasTargets?.get(id)) ||
@@ -981,9 +999,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
     if (entry.kind === 'household' && table && !householdUndoPreservesMembership(table, selected.values, plan.cells))
       return { state: 'conflict', message: 'Undo would change other household memberships. Nothing was undone.' };
-    const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
+    const { applied, declined, selected: restored, retrievedAt, entered } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
       entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
-      created ? { width: selected.width } : undefined);
+      created ? { width: selected.width } : undefined, entry.kind === 'tags');
     const message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
     if (!entry.merge) {
       entry.state = applied ? 'undone' : 'undo-failed';
@@ -991,7 +1009,19 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     const removedContactId = applied && created ? entry.cells.find(cell => cell.key)?.key?.value : undefined;
     if (typeof removedContactId === 'string') createdRows.delete(removedContactId);
+    let restoredTags: { savedAt: string; contacts: { contactId: string;
+      current: (Omit<ReturnType<typeof currentOf>, 'tags'> & { tags?: string[] }) | null }[] } | undefined;
+    if (applied && entry.kind === 'tags') {
+      const ids = new Set(entry.cells.flatMap(cell => cell.key ? [cell.key.value] : []));
+      const rows = currentRows(restored, entered, ids);
+      restoredTags = { savedAt: retrievedAt, contacts: [...ids].map(contactId => {
+        const row = rows.get(contactId);
+        return { contactId, current: row ? { ...(row.tags ? { tags: row.tags } : {}),
+          ...(row.statusColumn ? currentStatusOf(row) : {}) } : null };
+      }) };
+    }
     return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}),
+      ...(restoredTags ? { restoredTags } : {}),
       ...(applied && created ? { removedContactId } : {}) };
   }
 
