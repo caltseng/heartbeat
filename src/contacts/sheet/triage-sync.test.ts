@@ -284,11 +284,13 @@ test('the first readable status save leaves untouched statuses and the next cont
   assert.equal(values[1][index], false);
 
   const requestId = '12345678-9abc-4def-8123-456789abcdef';
-  const created = JSON.parse((await request(port, { method: 'POST', path: '/v1/contacts/create',
-    headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+  const response = await request(port, { method: 'POST', path: '/v1/contacts/create',
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` }, body: JSON.stringify({
       kind: 'contact-create', requestId, spreadsheetId: ID, selectedTab: TAB,
       name: 'Casey Fixture', email: 'casey@example.test', tag: 'Work'
-    }) })).body);
+    }) });
+  assert.equal(response.status, 200, response.body);
+  const created = JSON.parse(response.body);
   assert.equal(created.state, 'saved', created.message);
   assert.equal(values[3][values[0].indexOf('Contact ID')], `heartbeat-${requestId}`);
   assert.deepEqual(values.map(row => row[index]), ['christian_status', false, undefined, null]);

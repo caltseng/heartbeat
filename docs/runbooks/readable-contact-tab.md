@@ -1,27 +1,21 @@
 # Readable contact tab
 
-The authorized adopter runs this once on a clean checkout at the approved PR
-head. Keep the baseline in a separate clean checkout at its approved SHA, with
-each checkout's locked dependencies available. Use only the approved
-spreadsheet, saved inputs and a new private directory outside Git. Do not copy
-Sheet rows, receipts, or input paths into a PR or chat.
+The authorized adopter uses separate clean checkouts at the approved PR head
+and baseline SHAs with locked dependencies. Use only the approved spreadsheet,
+saved inputs and a new private directory outside Git. Never share rows,
+receipts or input paths in PRs or chat.
 
 Create a request with `schemaVersion: 1`, `kind: "heartbeat-readable-sheet"`,
 `spreadsheetId`, `activeTab` (the current selected title), an unused `trialTab`
-and an unused `backupTab` ending in `YYYY-MM-DD`. Set `baseline` and `candidate`
-to the approved full baseline and PR-head commit SHAs. The baseline is the
-`main` commit the PR head was last merged with, so the pair compares only the
-migration and keeps strict equality. If that `main` differs in runtime from
-the live helper's revision, qualify that difference separately before the
-trial; never widen the pair to absorb it. Set `gwscli`, `snapshotFile`,
-`helperConfig` and `refreshConfig` to absolute local paths. `snapshotFile`
-must already select that workbook and title. Pin the config actually used by
-the helper and the refresh. Give the helper a bounded `A1` range that covers
-the new headers plus two spare columns and leaves space for new rows.
-
-When Tag saves a Christian status on the readable tab, it applies checkbox
-validation only to the cells it writes as true or false. Other contacts'
-blank statuses and spare rows stay blank.
+and an unused `backupTab` ending in `YYYY-MM-DD`. Pin the full `candidate`
+(PR head) and `baseline` (the last `main` commit merged into it) SHAs for
+strict migration parity. Qualify live helper runtime differences separately
+before trial; never widen the pair. Use absolute local `gwscli`,
+`snapshotFile`, `helperConfig` and `refreshConfig` paths. The snapshot must
+select the workbook and title; pin both consumers' actual configs. Bound the
+helper's `A1` range to cover new headers, two spare columns and future rows.
+Tag applies checkbox validation only to explicit status saves, leaving other
+blank statuses and spare rows alone.
 
 Use the same saved `snapshotFile` in the helper and as `--sheet` in the
 refresh's `recipe.args` for the switch. If refresh normally uses
