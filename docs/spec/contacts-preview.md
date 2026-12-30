@@ -35,19 +35,17 @@ chronology; recency stays unknown. Keep legacy/incremental namespaces separate;
 coverage remains partial/unknown. Legacy windows need one unordered exact copy
 per validated candidate (conversation/message ID).
 
-Below the main content, **About this data** links [Data sources](../import-data.md).
-Each source shows one **Last updated** date (latest known save), without internal
-notes. **Technical details** separates saves from coverage. Requested windows
-prove neither retrieval nor completeness. CSV export time defaults unknown;
-invalid instants fail.
+Below content, **About this data** links [Data sources](../import-data.md).
+Per source: one **Last updated** date (latest known save), no internal notes.
+**Technical details** separates saves/coverage; requests prove neither.
+CSV export time defaults unknown; invalid instants fail.
 
-**People** filters by source/tag, sorts by recency/name and omits blank
-households. **Activity** groups one-to-one contact separately, by month/source.
-Under **About this data**, Google Messages counts are unavailable without a
-message capture. A capture or conversation selection with no observations shows
-zero assessed messages, not zero messages in the full history.
-Gmail includes known correspondents' replies; SQLite uses selected snapshots and
-latest reviewed day. Distinguish inferred Messages dates from Muse timestamps.
+**People** filters source/tag, sorts recency/name, omits blank households.
+**Activity** separates one-to-one contact by month/source. Google Messages:
+unavailable without capture; empty capture/filter means zero assessed, not
+zero ever. Gmail includes known correspondents' replies; SQLite uses
+selected snapshots/latest reviewed day. Distinguish inferred Messages dates
+from Muse timestamps.
 
 ## Selected Sheet identity source
 
