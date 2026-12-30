@@ -218,8 +218,24 @@ test('a declined write with matching read-back does not create a contact save or
     kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, generation, contactId: 'contact-b',
     email: 'ben@example.invalid', before: nothing()
   });
+
   assert.deepEqual(response.body, { state: 'conflict', message: 'This contact info is already in your Sheet.',
     contact: { emails: ['ben@example.invalid'], phones: [] } });
+  assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
+});
+
+test('a write that requires approval returns current values and the approval instructions', async t => {
+  const approval = 'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.';
+  const sheet = fakeSheet(values => { values[2][3] = '[]'; throw new Error(approval); });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
+  const generation = (await call('GET', '/v1/status')).body.contactMethodGeneration;
+  const response = await call('POST', '/v1/contact-methods', {
+    kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, generation, contactId: 'contact-b',
+    email: 'ben@example.invalid', before: nothing()
+  });
+  assert.deepEqual(response.body, { state: 'conflict', message: approval, contact: nothing() });
   assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
 });
 

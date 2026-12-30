@@ -1543,7 +1543,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
     ['/duplicate-people.html', duplicatePages.people],
     ['/link-people.html', renderLinkPeoplePage({ snapshot: duplicateSnapshot, sources: [], chrome: duplicateActivity.chrome,
       data: null, businessData: '', reachActions: null })]
-  ].map(([name, html]) => [name, withHelperUI(html)] as const));
+  ].map(([name, html]) => [name, withHelperUI(html, 'synthetic')] as const));
   const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
   const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
@@ -1660,8 +1660,13 @@ async function captureHelper(output: string, contactRetryOnly = false) {
           const area=$('#contact-inspector .app-contact'), entered='new.maya@example.invalid';
           const current=${json(present ? 'new.maya@example.invalid' : 'different.maya@example.invalid')};
           const originalFetch=window.fetch.bind(window);
-          let calls=0;
-          window.fetch=(url,options)=>{
+          let calls=0,statusAfterRestart=false;
+          window.fetch=async(url,options)=>{
+            if(url==='/v1/status'){
+              const state=await (await originalFetch(url,options)).json();
+              statusAfterRestart=true;
+              return Response.json({...state,contactMethodGeneration:'replacement-helper'});
+            }
             if(url!=='/v1/contact-methods')return originalFetch(url,options);
             const body=JSON.parse(options.body);
             if(body.contactId!=='c-maya'||body.spreadsheetId!=='example-sheet'||body.selectedTab!=='Contacts'||body.generation!=='synthetic'||
@@ -1673,6 +1678,11 @@ async function captureHelper(output: string, contactRetryOnly = false) {
               message:${json(present ? 'This contact info is already in your Sheet.' :
                 'Your Sheet does not contain all the contact info you entered. Review what is shown before trying again.')}}));
           };
+          await wait('.app-contact-add');
+          window.dispatchEvent(new Event('focus'));
+          await until(()=>statusAfterRestart,'helper status after restart');
+          $('.contact-select[data-person="c-daniel"]').click();
+          $('.contact-select[data-person="c-maya"]').click();
           (await wait('.app-contact-add')).click();
           const form=area.querySelector('form'),save=form.querySelector('[type=submit]');
           form.elements.email.value=entered;

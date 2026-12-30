@@ -59,7 +59,8 @@ $('#app-saves').insertAdjacentHTML('beforeend',${JSON.stringify(SHEET_SAVES)});
 detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.stringify(HOUSEHOLD)});
 // Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
 const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
-let helperReady=false,contactMethodGeneration=null;
+let helperReady=false;
+const contactMethodGeneration=JSON.parse($('#heartbeat-contact-method-generation')?.textContent||'null');
 const contactAreas=new Map();
 async function helperCall(path,body){
  const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)}),headers={};
@@ -112,7 +113,6 @@ async function sheetStatus(refreshHousehold=true){
  let state=null;
  try{state=await helperCall('/v1/status');}catch{}
  helperReady=state?.kind==='heartbeat-triage-sync'&&state.spreadsheetId===data.sheet.id&&state.selectedTab===data.sheet.tab;
- contactMethodGeneration=helperReady&&typeof state.contactMethodGeneration==='string'?state.contactMethodGeneration:null;
  showSheetMerges(helperReady?state:null);
  if(savesOpen)reveal(savesOpen,helperReady);
  for(const [area,person] of contactAreas)if(area.isConnected&&!area.hidden)contactAdd(area,person);
@@ -285,7 +285,7 @@ function redrawContact(area,person){
 function contactAdd(area,person){
  contactAreas.set(area,person);
  const generation=contactMethodGeneration;
- const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&generation!==null&&person?.taggable&&
+ const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&generation&&person?.taggable&&
   !person.contact?.methods.some(method=>method.type==='email'||method.type==='phone');
  // Status refreshes (window focus, read-back) keep an open form or a running save for the same person.
  if(ok&&old?.dataset.key===person.key)return;
@@ -388,12 +388,12 @@ export function withCreatedContacts(html: string, rows: readonly unknown[]): str
   return `${html.slice(0, at)}<script id="heartbeat-created-contacts" type="application/json">${jsonForHtml(rows)}</script>${html.slice(at)}`;
 }
 
-export function withHelperUI(html: string): string {
+export function withHelperUI(html: string, contactMethodGeneration: string): string {
   const policy = /<meta http-equiv="Content-Security-Policy" content="[^"]*; script-src [^"]*; style-src [^"]*">/.exec(html)?.[0];
   const end = html.lastIndexOf('</body>');
   if (!policy || end < 0 || !html.includes('<script id="workspace-data"') || !html.includes('</head>')) return html;
   const allowed = policy.replace('; script-src ', `; script-src ${scriptHash(HELPER_UI_SCRIPT)} `)
     .replace('; style-src ', `; style-src ${scriptHash(HELPER_UI_STYLE)} `);
-  const page = `${html.slice(0, end)}<script>${HELPER_UI_SCRIPT}</script>${html.slice(end)}`;
+  const page = `${html.slice(0, end)}<script id="heartbeat-contact-method-generation" type="application/json">${jsonForHtml(contactMethodGeneration)}</script><script>${HELPER_UI_SCRIPT}</script>${html.slice(end)}`;
   return page.replace(policy, () => allowed).replace('</head>', () => `<style>${HELPER_UI_STYLE}</style></head>`);
 }

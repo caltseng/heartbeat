@@ -82,6 +82,8 @@ export function executeGwscli(executable: string, args: string[], limits: Gwscli
   return readGwscli(executable, args, limits, { message: 'Official gwscli call failed.', code: 'gwscli_failed' }, notice);
 }
 
+const GWSCLI_WRITE_APPROVAL = 'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.';
+
 // Writes never prompt: gwscli gets no input, so a write it would ask about fails instead of waiting in a terminal. The owner
 // chooses Always allow once in gwscli; every outcome is then read back and reported in the page.
 async function writeGwscli(executable: string, args: string[]): Promise<void> {
@@ -95,7 +97,7 @@ async function writeGwscli(executable: string, args: string[]): Promise<void> {
     child.once('close', resolve);
   });
   requireValue(status === 0, /approv|allow|consent|confirm/i.test(stderr) ?
-    'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.' :
+    GWSCLI_WRITE_APPROVAL :
     'gwscli did not confirm the write.', 'gwscli_not_sent');
 }
 
@@ -921,6 +923,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const after = currentMethods(selected, add.contactId);
     if (!after) return { state: 'conflict', message: declined ??
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
+    if (declined === GWSCLI_WRITE_APPROVAL) return { state: 'conflict', message: declined, contact: after };
     if (declined !== null || !applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
       after.phones.join('\n') !== plan.desired.phones.join('\n'))
       return { state: 'conflict', message: contactMethodReadbackMessage(add, after),
@@ -1091,7 +1094,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       // Christian status in new rows goes only where the page already carries private status.
       const rows = [...createdRows.values()].map(row => faithPage !== html || name === 'triage.html' ? row :
         Object.fromEntries(Object.entries(row).filter(([field]) => field !== 'christianStatus')));
-      bytes = Buffer.from(withHelperUI(withCreatedContacts(faithPage, rows)));
+      bytes = Buffer.from(withHelperUI(withCreatedContacts(faithPage, rows), contactMethodGeneration));
     }
     const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
       'text/html; charset=utf-8';
