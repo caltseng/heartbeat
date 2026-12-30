@@ -16,3 +16,4 @@ Rebuilding doesn't refresh a source.
 **Where changes are saved:** Tags, Christian status and households go to Sheets.
 Drafts, link and reach-out choices, and business marks saved in Heartbeat survive
 rebuilds and browser storage loss in private `heartbeat-edits.jsonl`.
+Only the helper that successfully starts listening can compact or write this journal.

@@ -361,7 +361,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const write = dependencies.write ?? ((args: string[]) => writeGwscli(executable, args));
   const origins = new Set(['null', ...(config.allowedOrigins ?? [])]);
   const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
-  const edits = dependencies.edits ?? (config.editStoreFile ? openEditStore(config.editStoreFile) : null);
+  let edits = dependencies.edits ?? null;
   const mergeLog = openMergeLog(config.receiptFile, config.spreadsheetId, config.selectedTab);
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
@@ -1151,26 +1151,29 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     // Owner edits are made only on the helper's own pages, never by another origin.
     if (url.pathname === EDIT_STORE_PATH || url.pathname === EDIT_STORE_IMPORT_PATH) {
       if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
-      if (!edits) { send(404, { error: 'not_found' }); return; }
+      const store = edits;
+      if (!store) { send(404, { error: 'not_found' }); return; }
       if (req.method === 'GET' && url.pathname === EDIT_STORE_PATH) {
         const since = url.searchParams.get('since');
         send(200, { kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION,
-          ...(since === null ? edits.snapshot() : edits.since(Number(since))) });
+          ...(since === null ? store.snapshot() : store.since(Number(since))) });
         return;
       }
       if (req.method !== 'POST') { send(404, { error: 'not_found' }); return; }
       const importing = url.pathname === EDIT_STORE_IMPORT_PATH;
       readBody(importing ? EDIT_STORE_MAX_IMPORT_BYTES : 2 * EDIT_STORE_MAX_VALUE_BYTES + 4096, body => {
+        // Closing the listener releases the port before existing request bodies finish.
+        if (!server.listening) { send(503, { error: 'edit_failed' }); return; }
         try {
           const value = body as Record<string, unknown>;
           requireValue(value !== null && typeof value === 'object', 'Invalid edit.', 'invalid_changes');
           if (importing) {
-            const result = edits.import(value.source, value.entries, value.requireComplete === undefined ? true : value.requireComplete);
+            const result = store.import(value.source, value.entries, value.requireComplete === undefined ? true : value.requireComplete);
             // Older pages cannot handle partial results. A failed response keeps their browser storage intact.
             send(value.requireComplete === undefined && result.skipped ? 409 : 200, result);
             return;
           }
-          const result = edits.write(value.key, value.value, value.expected);
+          const result = store.write(value.key, value.value, value.expected);
           send(result.ok ? 200 : 409, result);
         } catch (error) {
           const code = errorCode(error);
@@ -1279,9 +1282,29 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   return {
     token, mode, server, check, sync: (body: unknown) => serial(() => sync(body)),
     listen: () => new Promise<number>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(dependencies.port ?? TRIAGE_SYNC_PORT, '127.0.0.1', () =>
-        resolve((server.address() as { port: number }).port));
+      const onError = (error: Error) => {
+        server.off('listening', onListening);
+        reject(error);
+      };
+      const onListening = () => {
+        server.off('error', onError);
+        try {
+          // The fixed loopback listener owns the journal; compact only after winning the bind.
+          if (!dependencies.edits && config.editStoreFile) edits = openEditStore(config.editStoreFile);
+        } catch (error) {
+          server.close(() => reject(error));
+          return;
+        }
+        resolve((server.address() as { port: number }).port);
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      try { server.listen(dependencies.port ?? TRIAGE_SYNC_PORT, '127.0.0.1'); }
+      catch (error) {
+        server.off('error', onError);
+        server.off('listening', onListening);
+        reject(error);
+      }
     }),
     close: () => new Promise<void>(resolve => server.close(() => resolve()))
   };
@@ -1306,8 +1329,9 @@ export function main() {
     helper.check();
     try { await helper.listen(); }
     catch (error) {
-      throw new CollectionError('port_in_use', errorCode(error) === 'EADDRINUSE' ?
-        `Port ${TRIAGE_SYNC_PORT} is in use; another triage sync helper may already be running.` : 'The helper could not listen.');
+      if (errorCode(error) !== 'EADDRINUSE') throw error;
+      throw new CollectionError('port_in_use',
+        `Port ${TRIAGE_SYNC_PORT} is in use; another triage sync helper may already be running.`);
     }
     if (service) process.stdout.write(`${new Date().toISOString()} Heartbeat Sheet helper is running at ` +
       `http://127.0.0.1:${TRIAGE_SYNC_PORT}/ (${helper.mode === 'single-writer' ? 'saves to the Sheet' : 'Sheet writes off'}).\n`);

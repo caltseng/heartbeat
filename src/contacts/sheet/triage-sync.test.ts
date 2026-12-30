@@ -8,7 +8,7 @@ import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { errorCode, CollectionError, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, writeGwscli, type SyncConfig, type WriteMode } from './triage-sync.ts';
-import { openEditStore, type EditStore } from './edit-store.ts';
+import { openEditStore, replayEditJournal, type EditStore } from './edit-store.ts';
 import { createHelperSession, mintPairingCode, type HelperSession } from './helper-auth.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
   EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
@@ -38,7 +38,7 @@ const workbook = (values: unknown[][]) => Buffer.from(JSON.stringify({ schemaVer
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
-  edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
+  edits?: EditStore; editStoreFile?: string; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
   formula?: { row: number; column: number; value: string }; port?: number; initialValues?: unknown[][] } = {}) {
   const values = options.initialValues ?? rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   const columns = options.columns ?? 12;
@@ -123,7 +123,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     options.afterWrite?.(values);
   };
   const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: options.triageFile ?? 'triage.html',
-    receiptFile: options.receiptFile ?? null,
+    receiptFile: options.receiptFile ?? null, editStoreFile: options.editStoreFile,
     range: { qualified: `'Friends'' tab'!A1:${String.fromCharCode(64 + columns)}20`, columns, rows: 20 }, allowedOrigins: [PANEL],
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
@@ -705,6 +705,73 @@ function rawRequest(port: number, method: string, urlPath: string, headers: Reco
     req.end();
   });
 }
+
+test('a competing helper cannot compact a live journal or lose an acknowledged edit', async t => {
+  const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-owner-synthetic-'), 'edits.jsonl');
+  const winner = fakeSheet({ editStoreFile }).helper;
+  const port = await winner.listen();
+  t.after(() => winner.close());
+  const write = (value: string, expected: string | null) => request(port, { method: 'POST', path: EDIT_STORE_PATH,
+    headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ key: LEGACY_CHART, value, expected }) });
+  assert.equal((await write('first', null)).status, 200);
+  assert.equal((await write('second', 'first')).status, 200);
+
+  const before = fs.readFileSync(editStoreFile, 'utf8');
+  const loser = fakeSheet({ editStoreFile, port }).helper;
+  const competing = assert.rejects(loser.listen(), { code: 'EADDRINUSE' });
+  const acknowledged = await write('third', 'second');
+  assert.equal(acknowledged.status, 200);
+  assert.deepEqual(JSON.parse(acknowledged.body), { ok: true, revision: 3 });
+  await competing;
+  assert.equal(fs.readFileSync(editStoreFile, 'utf8'), before +
+    JSON.stringify({ rev: 3, key: LEGACY_CHART, value: 'third' }) + '\n');
+  await winner.close();
+
+  const restarted = fakeSheet({ editStoreFile, port }).helper;
+  await restarted.listen();
+  t.after(() => restarted.close());
+  const replayed = replayEditJournal(fs.readFileSync(editStoreFile, 'utf8'));
+  assert.equal(replayed.revision, 3);
+  assert.equal(replayed.entries.get(LEGACY_CHART), 'third');
+});
+
+test('failed journal initialization releases the helper listener', async t => {
+  const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-failure-synthetic-'), 'edits.jsonl');
+  fs.writeFileSync(editStoreFile, 'invalid\n');
+  const helper = fakeSheet({ editStoreFile }).helper;
+  t.after(() => helper.close());
+  await assert.rejects(helper.listen(), { message: 'The edit store is damaged.' });
+  assert.equal(helper.server.listening, false);
+
+  fs.writeFileSync(editStoreFile, '');
+  await helper.listen();
+  assert.equal(helper.server.listening, true);
+});
+
+test('a request that finishes during helper shutdown cannot append to the journal', async t => {
+  const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-shutdown-synthetic-'), 'edits.jsonl');
+  const helper = fakeSheet({ editStoreFile }).helper;
+  const port = await helper.listen();
+  t.after(() => helper.close());
+  const received = new Promise<void>(resolve => helper.server.once('request', () => resolve()));
+  const payload = JSON.stringify({ key: LEGACY_CHART, value: 'late', expected: null });
+  const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: EDIT_STORE_PATH, headers: {
+    origin: `http://127.0.0.1:${port}`, [TRIAGE_SYNC_TOKEN_HEADER]: helper.token,
+    'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } });
+  t.after(() => { req.destroy(); });
+  const response = new Promise<number | undefined>((resolve, reject) => {
+    req.once('error', reject);
+    req.once('response', res => { res.resume(); res.once('end', () => resolve(res.statusCode)); });
+  });
+  req.flushHeaders();
+  await Promise.race([received, response]);
+  const closed = helper.close();
+  req.end(payload);
+  assert.equal(await response, 503);
+  await closed;
+  assert.equal(fs.readFileSync(editStoreFile, 'utf8'), '');
+});
 
 // A synthetic publish folder outside every Git worktree, as the private preview output is.
 function publishFolder(t: { after: (cleanup: () => void) => void }) {
