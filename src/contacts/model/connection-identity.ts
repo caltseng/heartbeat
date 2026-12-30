@@ -274,6 +274,23 @@ function initials(label: string): string {
 const gmailMailbox = (address: string) =>
   /@(?:gmail|googlemail)\.com$/i.test(address) ? mailboxKey(address) ?? address : address;
 
+function gmailMailboxKey(contacts: readonly SavedContact[] = []) {
+  // Do not collapse distinct provider records even when they list the same mailbox.
+  const seen = new Set<string>(), conflicted = new Set<string>();
+  for (const contact of contacts) {
+    if (contact.idKind !== 'provider') continue;
+    const keys = new Set(contact.addresses.filter(address => address.type === 'email').map(address => gmailMailbox(address.value)));
+    for (const key of keys) {
+      if (seen.has(key)) conflicted.add(key);
+      seen.add(key);
+    }
+  }
+  return (address: string) => {
+    const key = gmailMailbox(address);
+    return conflicted.has(key) ? address : key;
+  };
+}
+
 function gmailAddressIndex(addresses: Iterable<string>, keyOf = gmailMailbox): Map<string, string> {
   const index = new Map<string, string>();
   for (const address of addresses) {
@@ -297,15 +314,15 @@ function gmailParticipants(owner: Iterable<string>, keyOf = gmailMailbox) {
   };
 }
 
-function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string>) {
-  const participants = gmailParticipants(owner);
-  const addresses = gmailAddressIndex(chats.keys());
+function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string>, keyOf = gmailMailbox) {
+  const participants = gmailParticipants(owner, keyOf);
+  const addresses = gmailAddressIndex(chats.keys(), keyOf);
   return (row: GmailRow) => {
     const { visible, count } = participants.roster(row);
     const address = visible.find(value => chats.has(value)) ?? visible[0];
     return { count, chat: row.direction !== 'unknown' && row.from !== null &&
       (row.direction !== 'sent' || participants.isOwner(row.from)) && count === 1 && address !== undefined ?
-      chats.get(address) ?? chats.get(addresses.get(gmailMailbox(address)) ?? '') : undefined };
+      chats.get(address) ?? chats.get(addresses.get(keyOf(address)) ?? '') : undefined };
   };
 }
 
@@ -349,4 +366,4 @@ export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddre
   reviewAccountKey,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople, gmailDirectLookup,
-  gmailParticipants };
+  gmailParticipants, gmailMailboxKey };

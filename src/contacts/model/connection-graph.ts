@@ -9,7 +9,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupRev
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
 import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAccountKey, chatReviewNameKey, legacyChatReviewKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
-  smsGroupPresentation, participantKey, initials, gmailPeople, gmailParticipants,
+  smsGroupPresentation, participantKey, initials, gmailPeople, gmailParticipants, gmailMailboxKey,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
   reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -1413,7 +1413,7 @@ function collectGmailEntries(context: ConnectionContext) {
       .filter((address): address is string => address !== null))]
       .filter(address => ownMailboxes?.has(mailboxKey(address)) || context.mergedOwner && contactFor('email', address) === context.mergedOwner ||
         selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
-    const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact]);
+    const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact], gmailMailboxKey(contacts));
     // Addresses no saved contact names take their Google name: Contacts, the latest header display name, then Other contacts.
     const googleNames = gmailAddressNames(gmail, gmailNames);
     context.addressNames = new Map([...googleNames].map(([address, found]) => [address, found.name]));
@@ -1438,7 +1438,7 @@ function collectGmailEntries(context: ConnectionContext) {
       chats.push(chat);
       if (kind === 'shared-email') context.generatedGroupLabels.set(chat.id,
         { names: thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address) });
-      // Distinct threads can share their correspondents; the full non-owner roster identifies each one.
+      // Direct and shared threads can have the same visible correspondents.
       context.fieldTrace.chats.set(`gmail-thread|${thread.key}`, chat.id);
       context.activityDatesByChat.set(chat.id, thread.dates);
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
@@ -1531,7 +1531,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       comparableName(lookup('email', address)?.displayName) === ownerName);
     return gmailPeople(context.gmail, [...context.selfLinks?.ownerAddresses ?? [], ...namedOwners], address => address);
   })();
-  const gmailOwner = gmailParticipants(context.gmailDirect.owner);
+  const gmailOwner = gmailParticipants(context.gmailDirect.owner, gmailMailboxKey(contacts));
   const literalOwnerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...literalGmail?.owner ?? []];
   const literalOwner = { emails: new Set(literalOwnerAddresses.map(emailKey)), phones: ownerPhones, keyOfEmail: emailKey };
   const people = peopleLinks?.people ?? [];
