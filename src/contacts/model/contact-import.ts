@@ -297,12 +297,13 @@ function readContactImport(options: ContactImportOptions) {
   const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
   const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
   const gmailFiles = gmailFile === undefined ? [] : typeof gmailFile === 'string' ? [gmailFile] : gmailFile;
-  const previousGmail = gmailPreviousFile === undefined ? null : readPreviousGmailCoverage(path.resolve(gmailPreviousFile));
   const gmailRead = gmailFiles.length ? readGmailSnapshots(gmailFiles, 'private') : null;
+  const previousGmail = gmailPreviousFile === undefined ? null :
+    readPreviousGmailCoverage(path.resolve(gmailPreviousFile), gmailRead?.originals);
   const gmail = gmailRead?.gmail ?? null;
   if (!gmailRead) requireGmailKept(previousGmail, gmailRemovals);
   const gmailComparison = gmailRead ? gmailCoverageComparison(gmailRead.gmail, gmailRead.files.length === 1 ? ['gmail.original.json'] :
-    gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`), previousGmail, gmailRemovals) : null;
+    gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`), previousGmail, gmailRemovals, gmailRead.originals) : null;
   const gmailNames = gmailNamesFile === undefined ? null : readGmailNames(path.resolve(gmailNamesFile), 'private');
   let peopleLinks = options.peopleLinksValue ?? (peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private'));
   const originalPeopleLinks = peopleLinks;

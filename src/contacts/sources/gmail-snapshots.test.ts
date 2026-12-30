@@ -117,13 +117,16 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
   const confirmed = sent('shared', 't1', 'Ada Fixture <ada@example.invalid>', at);
   const overlap = sent('shared', 't1', 'Conflicting Fixture <ada@example.invalid>', at);
   overlap.message.payload.headers[0].value = `Unconfirmed Alias <${alias}>`;
-  const extra = sent('extra', 't2', 'Bo Fixture <bo@example.invalid>', at);
+  const extra = sent('extra', 't2', 'Bo Fixture <bo@example.invalid>', '2026-11-24T10:00:00Z');
   extra.message.payload.headers[0].value = `Unconfirmed Alias <${alias}>`;
   const older = '2026-11-20T00:00:00.000Z', newer = '2026-11-25T00:00:00.000Z';
-  const unconfirmed = write('unconfirmed', { ...snapshot('private', newer, [overlap, extra, extra]),
+  const raw = snapshot('private', newer, [overlap, extra, extra]);
+  const unconfirmed = write('unconfirmed', { ...raw, retrieval: { ...raw.retrieval, asOf: newer },
     accountEvidence: 'provider-reported' });
+  const another = write('another', { ...snapshot('private', older, []), accountEvidence: 'provider-reported' });
   const empty = write('empty', snapshot('private', older, []));
-  const full = write('full', snapshot('private', older, [confirmed]));
+  const confirmedRaw = snapshot('private', older, [confirmed]);
+  const full = write('full', { ...confirmedRaw, retrieval: { ...confirmedRaw.retrieval, asOf: older } });
   const input = path.join(folder, 'contacts.csv');
   fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
 
@@ -131,6 +134,7 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
     [[unconfirmed, empty], [owner], 0],
     [[empty, unconfirmed], [owner], 0],
     [[unconfirmed], [], 0],
+    [[another, unconfirmed], [], 0],
     [[full], [owner], 1],
     [[full, unconfirmed], [owner], 1],
   ] as const).entries()) {
@@ -158,12 +162,32 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
     const preview = path.dirname(result.file);
     const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
     assert.equal(report.gmail.records, count);
-    assert.equal(report.gmail.nativeEvidence?.duplicateProviderIdsCollapsed, 0);
+    assert.equal(report.gmail.retrievedAt, expectedOwners.length ? older : null);
+    assert.equal(report.gmail.asOf, count ? older : null);
+    assert.equal(report.gmail.nativeEvidence?.duplicateProviderIdsCollapsed ?? 0, 0);
     if (files.includes(unconfirmed)) {
       const saved = imported.gmailComparison.snapshots.find(source => source.retrievedAt === newer);
       assert.ok(saved);
+      assert.equal(saved.asOf, newer);
       assert.equal(saved.messages, 0);
       assert.deepEqual(fs.readFileSync(path.join(preview, saved.file)), fs.readFileSync(unconfirmed));
+    }
+    if (count && files.includes(unconfirmed)) {
+      const legacy = { threads: 2, messages: 2, namedAddresses: 3, latestActivity: '2026-11-24T10:00:00.000Z',
+        participantAddresses: 3, datedMessages: 2 };
+      report.gmail.coverageComparison.merged = legacy;
+      const previousFile = write('legacy-import', report);
+      const legacyFloor = write('legacy-floor', { schemaVersion: 1, kind: 'heartbeat-gmail-coverage', merged: legacy });
+      const migrationOutput = path.join(folder, 'migration');
+      fs.mkdirSync(migrationOutput);
+      const compare = (gmailPreviousFile: string, gmailFile = [full, unconfirmed]) =>
+        loadContactImport({ ...options, output: migrationOutput, gmailFile, gmailPreviousFile }).gmailComparison.previous;
+      const dropped = (error: unknown) => errorCode(error) === 'gmail_coverage_dropped';
+      assert.deepEqual(compare(previousFile), imported.gmailComparison.merged);
+      assert.throws(() => compare(previousFile, [unconfirmed]), dropped, 'missing confirmed original cannot lower the floor');
+      assert.throws(() => compare(legacyFloor), dropped, 'a summary alone cannot prove what was unconfirmed');
+      report.gmail.inputDigest = '0'.repeat(64);
+      assert.throws(() => compare(write('unbound-import', report)), dropped, 'the original digests must match the build');
     }
   }
 });
@@ -195,7 +219,8 @@ test('contacts:csv keeps every saved Gmail copy and stops when the merge has les
   assert.deepEqual(rebuilt.gmail.coverageComparison.previous, manifest.gmail.coverageComparison.merged);
 
   const published = path.join(preview, GMAIL_COVERAGE_FILE), third = path.join(folder, 'third');
-  assert.deepEqual(JSON.parse(fs.readFileSync(published, 'utf8')).merged, manifest.gmail.coverageComparison.merged);
+  assert.deepEqual(JSON.parse(fs.readFileSync(published, 'utf8')),
+    { schemaVersion: 2, kind: 'heartbeat-gmail-coverage', merged: manifest.gmail.coverageComparison.merged });
   fs.mkdirSync(third);
   assert.throws(() => importContactCSV({ input, output: third, timeZone: 'UTC', gmailFile: [partial], gmailPreviousFile: published }),
     (error: unknown) => errorCode(error) === 'gmail_coverage_dropped', 'the published coverage summary is a floor too');
