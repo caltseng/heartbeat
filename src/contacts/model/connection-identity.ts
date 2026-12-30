@@ -86,7 +86,7 @@ function reviewContactAllowed(contact: SavedContact, ownerName: string | undefin
   const name = comparableName(contact.displayName);
   return Boolean(contact.sheet) && displayNaming(contact.displayName) === 'named' && name !== ownerName &&
     !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? emails.has(keyOfEmail(value)) :
-      type === 'phone' && phones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
+      type === 'phone' && hasOwnerPhone(phones, value));
 }
 
 const isGroupMeUserId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);
@@ -113,7 +113,10 @@ const messagesPersonName = (name: unknown): name is string => typeof name === 's
   displayNaming(name) === 'named' && !capturedPhoneKey(name) && !/^(?:unknown|member name unknown)$/i.test(name.trim());
 const messagesRosterKey = (scope: string | undefined, thread: string, slot: string) =>
   `messages|roster|${hashJSON([scope ?? null, thread, slot])}`;
-const messagesPhoneKey = (phone: string) => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '');
+function hasOwnerPhone(phones: ReadonlySet<string>, value: string | null | undefined) {
+  const key = value == null ? null : capturedPhoneKey(value);
+  return key !== null && phones.has(key);
+}
 export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: Iterable<{ contact: SavedContact; name: string | null }>,
   ownerName?: string) {
   if (!aliases || !ownerName) return null;
@@ -126,7 +129,7 @@ export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: Iter
 
 function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
   return new Set(threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true)
-    .flatMap(row => row.phones.map(messagesPhoneKey))).filter(Boolean));
+    .flatMap(row => row.phones.map(capturedPhoneKey))).filter((key): key is string => key !== null));
 }
 function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionOptions['selfLinks'],
   threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts), mergedOwner?: SavedContact | null) {
@@ -137,13 +140,13 @@ function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionO
   const email = contacts.some(row => row.sheet) ? mailboxKey : emailKey;
   const emails = new Set((selfLinks?.ownerAddresses ?? []).map(email).filter(Boolean));
   const contact = (row: SavedContact) => row === mergedOwner || names.has(comparableName(row.displayName)) || row.addresses.some(({ type, value }) =>
-    type === 'email' ? emails.has(email(value)) : type === 'phone' && phones.has(messagesPhoneKey(value)));
+    type === 'email' ? emails.has(email(value)) : type === 'phone' && hasOwnerPhone(phones, value));
   const slot = ({ isSelf, displayName, phones: numbers }: {
     isSelf?: unknown; displayName?: string | null; phones: readonly string[]
   }) =>
     isSelf === true || (isSelf !== false && names.has(comparableName(displayName))) || numbers.some(number => {
       const saved = resolvePhone.each(number);
-      return phones.has(messagesPhoneKey(number)) || Boolean(saved && contact(saved));
+      return hasOwnerPhone(phones, number) || Boolean(saved && contact(saved));
     });
   // An explicit self name can rule out a title label, not a different person identified by phone.
   return { name, names, phones, contact, slot, capturedSelfNames, resolvePhone };
@@ -304,5 +307,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
 
 export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   reviewAccountKey,
-  messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner,
+  messagesPersonName, messagesRosterKey, hasOwnerPhone, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

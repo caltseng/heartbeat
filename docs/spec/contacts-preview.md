@@ -295,7 +295,10 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 ```
 
 Rules and confirmations preserve exact links and shared groups. Conflicts,
-owner names, chaining and separations block links. **Unlink** queues removal;
+owner names, chaining and separations block links. Review links also excludes
+phone numbers explicitly captured as the owner's, using the same phone key as
+Connections: US national and `+1` formats match, but invalid numbers do not.
+This exclusion does not add evidence for matching other people. **Unlink** queues removal;
 **Undo unlink** cancels before rebuilding.
 
 ## Businesses

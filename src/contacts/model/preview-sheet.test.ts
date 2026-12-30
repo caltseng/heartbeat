@@ -467,6 +467,34 @@ test('Review links does not offer the owner under a Sheet merge survivor name', 
   assert.deepEqual(targets(), []);
 });
 
+test('Review links and Connections exclude only valid captured owner phone matches', () => {
+  const value = fixture(), rows = value.tabs[0].values;
+  const phoneRow = (id: string, name: string, value: string) =>
+    [id, name, [], [], [{ label: 'Home', value }], [], [], ''];
+  rows[1] = phoneRow('owner-international', 'International Fixture', '+1 (202) 555-0100');
+  rows[2] = phoneRow('owner-national', 'National Fixture', '(202) 555-0101');
+  rows[3] = phoneRow('peer', 'Peer Fixture', '+12025550102');
+  rows.push(phoneRow('invalid', 'Invalid Fixture', '555-0103'));
+  const input: Parameters<typeof prepareLinkPeople>[0] & { timeZone: string } = {
+    snapshot: project(value), selfLinks: null, timeZone: 'UTC', peopleLinks: null, gmail: null, gmailNames: null,
+    googlePhotos: null, mailboxReviewRefs: new Set(),
+    observations: { messages: [], threads: [{ threadUiId: 'fixture-thread', idKind: 'local', kind: 'group', participants: [
+      { key: 'self', phones: ['202-555-0100', '+12025550101', '5550103'], isSelf: true },
+      { key: 'peer', phones: ['+12025550102'], isSelf: false }
+    ] }] },
+    linkReviewEvidence: { reviewEvidenceDigest: 'fixture', contactsInputDigest: 'fixture', gmailInputDigest: null,
+      sheetIdentityFingerprint: 'fixture' }
+  };
+  const graph = contactSnapshotGraph({ ...input, collectLinkEvidence: true });
+  const review = prepareLinkPeople(input, graph);
+  assert.deepEqual(review.contacts.map(contact => contact.id).sort(), ['invalid', 'peer']);
+  for (const { displayName, sourceKey } of input.snapshot.contacts.filter(contact => contact.id.startsWith('owner-'))) {
+    const peopleLinks: PeopleLinks = { reviewEvidenceDigest: 'fixture', people: [{ displayName,
+      members: [{ source: 'google-contacts', sourceKey }] }] };
+    assert.throws(() => contactSnapshotGraph({ ...input, peopleLinks }), /visible, non-owner Sheet contact/);
+  }
+});
+
 test('identity keys and the connection pipeline tolerate unnamed entries from every source', t => {
   assert.deepEqual([emailKey(null), mailboxKey(null), mailboxKey(undefined), normalized('phone', null)], [null, null, null, null]);
   const value = fixture();

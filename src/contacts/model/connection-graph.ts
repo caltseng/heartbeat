@@ -10,7 +10,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupRev
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
 import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAccountKey, chatReviewNameKey, legacyChatReviewKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
-  messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
+  messagesRosterKey, hasOwnerPhone, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
   reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
@@ -838,7 +838,7 @@ function collectTextEntries(context: ConnectionContext, buildAt: string) {
     const name = directName(evidence), keyName = comparableName(name);
     const linked = exact ?? reviewed;
     const unlinked = !linked && !(capturedContact && isOwner(capturedContact)) && keyName !== ownerName &&
-      !participant?.phones.some(phone => ownerPhones.has(messagesPhoneKey(phone))) &&
+      !participant?.phones.some(phone => hasOwnerPhone(ownerPhones, phone)) &&
       (name || participant?.phones.length);
     const end = evidence?.observedThrough ?? observations.period?.end;
     const latestEntry = latest.get(thread), latestDay = latestEntry?.day ?? null;
@@ -1521,9 +1521,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const literalOwners = onMailboxConflict && context.contactEmailKey === mailboxKey && workspaceReview ?
     exactAddressOwners(contacts ?? []) : null;
   const ownerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner];
-  const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
-    .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
-      normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
+  const ownerPhones = messagesOwnerPhones(context.observations?.threads);
   const owner = { emails: new Set(ownerAddresses.map(mailboxKey)), phones: ownerPhones };
   const literalGmail = onMailboxConflict && context.gmail && (() => {
     const ownerName = context.selfLinks?.ownerName;
@@ -1967,7 +1965,7 @@ function joinExplicitNames(context: ConnectionContext) {
         const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey);
         const owners = addressOwners.get(address);
         if (owners && (owners.size > 1 || !owners.has(contact.sourceKey)) ||
-          mailboxKey(entry.name) !== null && emails.has(mailboxKey(entry.name)) || phones.has(messagesPhoneKey(entry.name ?? '')) ||
+          mailboxKey(entry.name) !== null && emails.has(mailboxKey(entry.name)) || hasOwnerPhone(phones, entry.name) ||
           context.textNamePhones.get(entry.key)?.some(phone => {
             const key = capturedPhoneKey(phone);
             return !key || phones.has(key) || addressOwners.has(`phone:${key}`);
