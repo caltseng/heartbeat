@@ -161,7 +161,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel, obser
   }
   const mail = graph.gmailDirect;
   if (gmail && mail) {
-    const direct = gmailDirectLookup(mail.owner, mail.chats, gmailMailboxKey(snapshot.contacts));
+    const direct = gmailDirectLookup(mail.owner, mail.chats, mail.correspondents, gmailMailboxKey(snapshot.contacts));
     for (const row of gmail.observations) {
       if (row.direction !== 'sent' || row.timestamp === null || Date.parse(row.timestamp) > buildInstant) continue;
       const { chat } = direct(row);

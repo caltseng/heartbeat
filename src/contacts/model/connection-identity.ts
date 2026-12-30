@@ -315,15 +315,21 @@ function gmailParticipants(owner: Iterable<string>, keyOf = gmailMailbox) {
   };
 }
 
-function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string>, keyOf = gmailMailbox) {
+function gmailCorrespondentLookup(correspondents: ReadonlySet<string>, keyOf: (address: string) => string) {
+  const addresses = gmailAddressIndex(correspondents, keyOf);
+  return (address: string) => correspondents.has(address) ? address : addresses.get(keyOf(address)) ?? address;
+}
+
+function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string>,
+  correspondents: ReadonlySet<string>, keyOf = gmailMailbox) {
   const participants = gmailParticipants(owner, keyOf);
-  const addresses = gmailAddressIndex(chats.keys(), keyOf);
+  const resolve = gmailCorrespondentLookup(correspondents, keyOf);
   return (row: GmailRow) => {
     const { visible, count } = participants.roster(row);
-    const address = visible.find(value => chats.has(value)) ?? visible[0];
+    const address = visible.find(value => correspondents.has(value)) ?? visible[0];
     return { count, chat: row.direction !== 'unknown' && row.from !== null &&
       (row.direction !== 'sent' || participants.isOwner(row.from)) && count === 1 && address !== undefined ?
-      chats.get(address) ?? chats.get(addresses.get(keyOf(address)) ?? '') : undefined };
+      chats.get(resolve(address)) : undefined };
   };
 }
 
@@ -338,16 +344,15 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [],
     ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
   const { isOwner, roster } = gmailParticipants(owner, keyOf);
   const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !isOwner(a)));
-  const addresses = gmailAddressIndex(correspondents, keyOf);
+  const resolve = gmailCorrespondentLookup(correspondents, keyOf);
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
-    .filter((address): address is string => address !== null && !isOwner(address))
-    .map(keyOf).filter(key => !addresses.has(key)));
+    .filter((address): address is string => address !== null && !isOwner(address) && !correspondents.has(resolve(address)))
+    .map(keyOf));
   const threads = new Map<string, { key: string; people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
     if (row.timestamp === null || row.from === null) continue;
     const { visible, count } = roster(row);
-    const others = [...new Set(visible.map(address =>
-      correspondents.has(address) ? address : addresses.get(keyOf(address)) ?? address))].sort();
+    const others = [...new Set(visible.map(resolve))].sort();
     const direct = count === 1;
     const matches = others.filter(a => correspondents.has(a));
     const exact = direct && visible.find(address => correspondents.has(address));

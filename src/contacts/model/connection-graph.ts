@@ -165,7 +165,8 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     memberLinks, separateRosterSlots, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
-    textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
+    textThreadChats: new Map<string, string>(),
+    gmailDirect: { owner: new Set<string>(), correspondents: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence, reviewAccounts, reviewNameAccounts: new Map<string, string | null>(), reviewNativeSlots: new Map<string, string | null>(),
         reviewCaptureAccounts: new Map<string, string | null>(),
     linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
@@ -1409,7 +1410,7 @@ function collectGmailEntries(context: ConnectionContext) {
     };
     const ownMailboxes = context.contactEmailKey === mailboxKey ?
       new Set([gmail.account, ...(selfLinks?.ownerAddresses ?? [])].filter(Boolean).map(mailboxKey)) : null;
-    const ownContact = [...new Set(gmail.observations.flatMap(row => [row.from, ...row.to, ...row.cc])
+    const ownContact = [...new Set(gmail.observations.flatMap(row => [row.from, ...row.to, ...row.cc, ...(row.bcc ?? [])])
       .filter((address): address is string => address !== null))]
       .filter(address => ownMailboxes?.has(mailboxKey(address)) || context.mergedOwner && contactFor('email', address) === context.mergedOwner ||
         selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
@@ -1429,6 +1430,7 @@ function collectGmailEntries(context: ConnectionContext) {
     const asOf = gmail.coverage.end === null ? null : dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
     gmailHidden = people.hiddenAddresses;
     context.gmailDirect.owner = people.owner;
+    context.gmailDirect.correspondents = people.correspondents;
     const reviewAccounts = context.reviewAccounts, members = new Map<string, ChartMember>();
     people.threads.forEach((thread, index) => {
       const kind = thread.direct ? 'one-to-one' : 'shared-email';
