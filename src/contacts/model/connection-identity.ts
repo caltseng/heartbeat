@@ -1,7 +1,7 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
-import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
 import type { ChartMember, ConnectionOptions, GroupThreadMetadata, MuseSource, PersonMember, Platform, TextObservations } from './connection-types.ts';
 import type { GraphChat } from './connection-types.ts';
 
@@ -274,23 +274,31 @@ function initials(label: string): string {
 // Every sent row's sender is one of the owner's addresses, as are any the owner listed. Only addresses the owner wrote to
 // count as correspondents; received-only senders (often automated) stay hidden until the owner writes to them.
 // A message is one-to-one only when exactly one non-owner address, hidden ones included, is on it.
-function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = []) {
+function eligibleGmailRows(gmail: GmailSource) {
   const accountConfirmed = gmail.accountEvidence === 'owner-confirmed' ||
     (gmail.accountEvidence === undefined && gmail.nativeProvenance === undefined && gmail.account !== null);
-  const eligible = accountConfirmed && gmail.account !== null ?
-    gmail.observations.filter(row => row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
+  return accountConfirmed && gmail.account !== null ? gmail.observations.filter(
+    (row): row is GmailRow & { timestamp: string; from: string } =>
+      row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
+}
+
+function gmailNonOwnerAddresses(row: GmailRow, owner: ReadonlySet<string>) {
+  return [...new Set([row.from, ...row.to, ...row.cc])]
+    .filter((address): address is string => address !== null && !owner.has(address));
+}
+
+function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = []) {
+  const eligible = eligibleGmailRows(gmail);
   const sent = eligible.filter(row => row.direction === 'sent');
   const owner = new Set([...(gmail.account === null ? [] : [gmail.account]), ...ownerAddresses,
-    ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
+    ...sent.map(row => row.from)]);
   const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !owner.has(a)));
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
     .filter((address): address is string => address !== null)
     .filter(a => !owner.has(a) && !correspondents.has(a)));
   const threads = new Map<string, { key: string; people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
-    if (row.timestamp === null || row.from === null) continue;
-    const others = [...new Set([row.from, ...row.to, ...row.cc])]
-      .filter((address): address is string => address !== null && !owner.has(address)).sort();
+    const others = gmailNonOwnerAddresses(row, owner).sort();
     const people = others.filter(a => correspondents.has(a));
     if (!people.length) continue;
     const key = JSON.stringify(others), found = threads.get(key);
@@ -305,4 +313,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
 export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   reviewAccountKey,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner,
-  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };
+  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, eligibleGmailRows,
+  gmailNonOwnerAddresses, gmailPeople };

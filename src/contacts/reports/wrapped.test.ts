@@ -3,9 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { requestedWindow, placedDate } from './wrapped.ts';
+import { requestedWindow, placedDate, wrappedReport } from './wrapped.ts';
 import type { WrappedReport } from './wrapped.ts';
 import type { Observation } from '../links/messages-observations.ts';
+import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
+import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
@@ -128,7 +130,7 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
   assert.deepEqual(messages.items.map(item => [item.label, item.count, item.tied]), [['Ada Fixture', 2, true], ['Bo Fixture', 2, true]]);
   assert.deepEqual(messages.items[0].evidence.months, ['2026-01', '2026-02']);
   assert.ok(messages.items.every(item => item.evidence.chats.length > 0));
-  assert.deepEqual(report.coverage.gmail, { rows: 5, inWindow: 3, outsideWindow: 1, direct: 1, shared: 1, unlinked: 1, duplicates: 1 });
+  assert.deepEqual(report.coverage.gmail, { rows: 5, ineligible: 0, inWindow: 3, outsideWindow: 1, direct: 1, shared: 1, unlinked: 1, duplicates: 1 });
   const gmail = card(report, 'gmail-direct');
   assert.deepEqual(gmail.items.map(item => [item.label, item.count, item.tied, item.evidence.months]),
     [['Ada Fixture', 1, false, ['2026-03']]]);
@@ -145,6 +147,30 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
   assert.doesNotMatch(highlights(markdown), /Heartbeat Wrapped|new friend|reconnect|strength|score:|%|milestone|trend|gap in/i);
   assert.match(markdown, /1 unplaceable/);
   assert.doesNotMatch(markdown, /\b1 (records|people|months)\b/);
+});
+
+test('Wrapped counts eligible Gmail messages by provider ID, not headers or thread ID', t => {
+  const f = fixture(t), output = path.join(f.folder, 'out');
+  fs.mkdirSync(output);
+  const { options } = contactImportArgs(['--input', f.input, '--output', output, '--time-zone', 'UTC', '--gmail', f.gmail], [], 'Invalid fixture arguments.');
+  const imported = loadContactImport(options);
+  const [legacy, , shared, unlinked] = imported.gmail.observations;
+  const first = { ...legacy, providerMessageId: 'message-1', providerThreadId: 'thread-1' };
+  const input = { ...imported, gmail: { ...imported.gmail, observations: [
+    { ...first, direction: 'unknown' as const, timestamp: '2026-01-05T12:00:00Z' },
+    first, { ...first, providerMessageId: 'message-2' },
+    { ...first, timestamp: '2026-02-05T12:00:00Z' },
+    shared, { ...shared, direction: 'unknown' as const },
+    { ...legacy, to: ['bo@example.invalid'], direction: 'unknown' as const },
+    { ...legacy, to: ['bo@example.invalid'], from: null },
+    { ...legacy, timestamp: null },
+    { ...legacy, to: ['bo@example.invalid'], timestamp: '2025-05-01T12:00:00Z' }, unlinked,
+  ] } };
+  const graph = contactSnapshotGraph({ ...input, exactIdentitiesOnly: true });
+  const report = wrappedReport(input, graph, { asOf: '2026-06-01T00:00:00Z', timeZone: 'UTC' });
+  assert.deepEqual(report.window.observedMonths, ['2026-03']);
+  assert.deepEqual(report.coverage.gmail, { rows: 11, ineligible: 5, inWindow: 4, outsideWindow: 1, direct: 2, shared: 1, unlinked: 1, duplicates: 1 });
+  assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
 });
 
 test('contacts:wrapped does not rank header-only Gmail joined by a chart name', async t => {

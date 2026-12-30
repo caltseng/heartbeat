@@ -41,7 +41,7 @@ function gmailSnapshotFiles(inputs: readonly string[]): string[] {
   return unique;
 }
 
-function rowKey(row: GmailRow) {
+function gmailMessageKey(row: GmailRow) {
   return row.providerMessageId !== undefined ? `id:${row.providerMessageId}` :
     `row:${JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []])}`;
 }
@@ -104,7 +104,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
     const fromTakeout = source.nativeProvenance?.connector === GMAIL_TAKEOUT_CONNECTOR;
     const copies = fromTakeout ? takeout : rows;
     for (const row of source.observations) {
-      const key = rowKey(row), older = copies.get(key);
+      const key = gmailMessageKey(row), older = copies.get(key);
       if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
       if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
@@ -235,6 +235,6 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
   return { gmail: merged, files: merged.snapshots.map(source => byDigest.get(source.inputDigest).file) };
 }
 
-export { gmailSnapshotFiles, gmailCoverageSummary, mergeGmailSources, readPreviousGmailCoverage, parseGmailRemoval,
+export { gmailSnapshotFiles, gmailMessageKey, gmailCoverageSummary, mergeGmailSources, readPreviousGmailCoverage, parseGmailRemoval,
   gmailCoverageComparison, requireGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
 export type { GmailRemoval };

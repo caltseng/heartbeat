@@ -18,6 +18,11 @@ record exclusions and identity-only counts.
 Cards rank dated, deduplicated direct observations linked to saved people:
 Messages and Gmail separately, busiest months by distinct people, repeat
 connections, and current Sheet circles. Never sum overlapping lineages.
+Gmail uses the same eligible evidence as the connection graph: a confirmed
+mailbox and a known direction, date and sender. Coverage counts ineligible rows
+separately. Eligible rows with the same provider message ID count once; rows
+without an ID use the saved timestamp, direction and address headers instead.
+Shared email does not add a month or count toward individual contacts.
 Mark ties and explain unavailable cards. Use "Heartbeat Wrapped" only for
 complete, gap-free, fully placed coverage. No new-friend, reconnection, gap,
 trend, milestone, strength or percentage claims.
