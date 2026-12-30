@@ -87,13 +87,8 @@ read-back and reconciliation.
 Hints never assign tags/faith. Cards show portraits, group chats,
 related tags and Sheet status.
 
-**Contact info** (Quick tag, side panel): Sheet emails/phones, postal under
-**Address**. On helper pages, **Add** is available when there is no email or
-phone number, even when a postal address is saved. An Add that finds newer Sheet
-values shows them in the panel and says whether the requested info is already
-there. It does not overwrite a different edit or offer Undo for an unconfirmed
-write. Confirmed writes can still be undone. If the helper restarts, refresh
-the page before trying Add again.
+**Contact info**: **Address** for postal details; **Add** includes postal-only
+contacts. Retries show current Sheet values. Undo requires confirmed writes.
 
 ## Saved People identity source and per-build review
 

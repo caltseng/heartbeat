@@ -750,7 +750,16 @@ test('the helper adds Recent saves and household editing to the pages it serves,
   assert.deepEqual(policy(served, 'script-src').sort(), [...policy(page, 'script-src'), scriptHash(HELPER_UI_SCRIPT)].sort());
   assert.deepEqual(policy(served, 'style-src').sort(), [...policy(page, 'style-src'), scriptHash(HELPER_UI_STYLE)].sort());
   assert.ok(served.includes(`<style>${HELPER_UI_STYLE}</style></head>`) && served.includes(`<script>${HELPER_UI_SCRIPT}</script></body>`));
+  const status = await rawRequest(port, 'GET', '/v1/status', {
+    'sec-fetch-site': 'same-origin', [TRIAGE_SYNC_TOKEN_HEADER]: 'k'.repeat(43)
+  });
+  assert.equal(status.status, 200);
+  const { contactMethodGeneration } = JSON.parse(status.body);
+  assert.match(contactMethodGeneration, /^[a-f0-9-]{36}$/);
+  const generation = `<script id="heartbeat-contact-method-generation" type="application/json">${JSON.stringify(contactMethodGeneration)}</script>`;
+  assert.ok(served.includes(generation));
   assert.equal(served.replace(`<style>${HELPER_UI_STYLE}</style>`, '').replace(`<script>${HELPER_UI_SCRIPT}</script>`, '')
+    .replace(generation, '')
     .replace(` ${scriptHash(HELPER_UI_SCRIPT)}`, '').replace(` ${scriptHash(HELPER_UI_STYLE)}`, ''), page, 'nothing else changes');
   assert.doesNotMatch(HELPER_UI_SCRIPT, /eval\(|XMLHttpRequest|https:|sessionStorage/);
 });
