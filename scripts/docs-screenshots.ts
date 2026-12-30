@@ -75,7 +75,7 @@ function sheet(people = PEOPLE) {
     json(email ? [{ label: 'Home', value: email }] : []), json(phone ? [{ label: 'Mobile', value: phone }] : []), '[]',
     json([index + 2]), household, tags.length ? json(tags) : '']);
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'google-sheets-contacts', spreadsheetId: 'example-sheet',
-    selectedTab: 'Contacts', retrievedAt: RETRIEVED, asOf: null as string | null, tabs: [{ title: 'Contacts', values: [HEADERS, ...rows] },
+    selectedTab: 'Contacts', retrievedAt: RETRIEVED, asOf: null as string | null, tabs: [{ title: 'Contacts', sheetId: 0, values: [HEADERS, ...rows] },
       { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['hh-rivera', 'Rivera household'],
         ['hh-okafor', 'Okafor household']] }] };
 }

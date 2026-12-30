@@ -203,7 +203,7 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   assert.equal(f.reads.length, 3);
   assert.deepEqual(f.reads[0], ['sheets', 'get_spreadsheet', '--schema']);
   assert.deepEqual(f.reads[1], ['sheets', 'get_spreadsheet', '--spreadsheetId=synthetic-sheet', "--ranges='Selected fixture'!A1:I10",
-    '--includeGridData', '--fields=sheets.properties.title', '--fields=sheets.data.startRow',
+    '--includeGridData', '--fields=sheets.properties.title', '--fields=sheets.properties.sheetId', '--fields=sheets.data.startRow',
     '--fields=sheets.data.startColumn', '--fields=sheets.data.rowData.values.effectiveValue.boolValue',
     '--fields=sheets.data.rowData.values.effectiveValue.stringValue',
     '--fields=sheets.data.rowData.values.effectiveValue.numberValue',
@@ -216,6 +216,7 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   assert.equal(report.receipts.length, 3);
   const snapshot = read(path.join(preview, 'contacts.json'));
   assert.equal(snapshot.sheet.asOf, null); assert.equal(snapshot.sheet.retrievedAt, newTime);
+  assert.equal(snapshot.sheet.selectedGridId, 0);
   assert.equal(snapshot.contacts[0].personId, project().contacts[0].personId);
   assert.equal(snapshot.contacts[0].addresses.length, 2);
   assert.equal(snapshot.contacts[0].sheet.fields['Future field'], 'preserved');

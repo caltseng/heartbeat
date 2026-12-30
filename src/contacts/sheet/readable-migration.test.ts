@@ -321,11 +321,13 @@ test('the trial leaves legacy and shared bytes untouched; cutover and rollback s
   assert.deepEqual(h.run('cutover'), { rows: 4, tabsRenamed: 0 });
   assert.notEqual(hash(fs.readFileSync(h.snapshotFile)), pinned);
   assert.equal(h.tabs.get('readable')!.properties.title, active);
+  assert.equal(JSON.parse(fs.readFileSync(h.snapshotFile, 'utf8')).tabs[0].sheetId, h.tabs.get('readable')!.properties.sheetId);
   h.tabs.get('readable')!.values[1][0] = 'Later readable edit';
   assert.deepEqual(h.run('rollback'), { rows: 4, tabsRenamed: 2 });
   assert.equal(h.tabs.get('readable')!.values[1][0], 'Later readable edit');
   assert.equal(h.tabs.get('readable')!.properties.title, trial);
   assert.deepEqual(h.tabs.get('legacy')!.values, legacyRows);
+  assert.equal(JSON.parse(fs.readFileSync(h.snapshotFile, 'utf8')).tabs[0].sheetId, h.tabs.get('legacy')!.properties.sheetId);
 });
 
 test('cutover refuses unapproved revisions and changed refresh inputs before renaming', t => {

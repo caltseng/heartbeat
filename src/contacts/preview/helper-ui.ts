@@ -307,7 +307,7 @@ function contactAdd(area,person){
   save.disabled=cancel.disabled=true;status.textContent='Saving to your Sheet…';
   try{
    const result=await helperCall('/v1/contact-methods',{kind:'contact-method-add',contactId:person.id,
-    spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,
+    spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,selectedGridId:data.sheet.gridId,
     ...(email?{email}:{}),...(phone?{phone}:{}),before:{emails:list('email'),phones:list('phone')}});
    if(result.state!=='saved'||!result.contact){status.textContent=result.message;save.disabled=cancel.disabled=false;return;}
    // Read-back lists from the Sheet; phone targets keep digits and a leading +.

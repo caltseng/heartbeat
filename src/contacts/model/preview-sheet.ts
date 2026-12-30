@@ -45,6 +45,9 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   requireValue(tabs.length <= 100 && tabs.every(tab => tab && typeof tab === 'object' && typeof tab.title === 'string' &&
     Array.isArray(tab.values) && tab.values.every(row => Array.isArray(row))) &&
     new Set(tabs.map(tab => tab.title)).size === tabs.length, 'Invalid or duplicate Sheet tabs.');
+  const selectedGridId = tabs.find(tab => tab.title === selectedTab)?.sheetId;
+  requireValue(selectedGridId === undefined ||
+    typeof selectedGridId === 'number' && Number.isSafeInteger(selectedGridId) && selectedGridId >= 0, 'Invalid selected Sheet grid ID.');
   const households: NonNullable<ContactSnapshot['sheet']>['households'] = Object.create(null);
   const householdFields: Record<string, Record<string, unknown>> = Object.create(null);
   if (tabs.some(tab => tab.title === HOUSEHOLDS_TAB)) {
@@ -157,6 +160,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   return { schemaVersion: 1, dataClass, source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     inputDigest: hash(bytes), namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: asOf,
     contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households, identityFingerprint,
+      ...(typeof selectedGridId === 'number' ? { selectedGridId } : {}),
       friendshipTagsColumn, christianStatusColumn,
       ...(aliases.length ? { aliases } : {}) } };
 }
