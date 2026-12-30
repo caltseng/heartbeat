@@ -478,10 +478,14 @@ test('Review links and Connections exclude only valid captured owner phone match
   const input: Parameters<typeof prepareLinkPeople>[0] & { timeZone: string } = {
     snapshot: project(value), selfLinks: null, timeZone: 'UTC', peopleLinks: null, gmail: null, gmailNames: null,
     googlePhotos: null, mailboxReviewRefs: new Set(),
-    observations: { messages: [], threads: [{ threadUiId: 'fixture-thread', idKind: 'local', kind: 'group', participants: [
-      { key: 'self', phones: ['202-555-0100', '+12025550101', '5550103'], isSelf: true },
-      { key: 'peer', phones: ['+12025550102'], isSelf: false }
-    ] }] },
+    observations: {
+      period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: now, asOf: now, bounds: '[start,end)', currentDayPartial: false },
+      inputDigest: 'fixture', batches: [], gaps: [], messages: [],
+      threads: [{ threadUiId: 'fixture-thread', idKind: 'local', kind: 'group', participants: [
+        { key: 'self', phones: ['202-555-0100', '+12025550101', '5550103'], isSelf: true },
+        { key: 'peer', phones: ['+12025550102'], isSelf: false }
+      ] }]
+    },
     linkReviewEvidence: { reviewEvidenceDigest: 'fixture', contactsInputDigest: 'fixture', gmailInputDigest: null,
       sheetIdentityFingerprint: 'fixture' }
   };
