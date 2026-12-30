@@ -1,6 +1,8 @@
 # Heartbeat architecture and local data flow
 
 Heartbeat is a local saved-file pipeline. [Privacy](privacy.md) governs access.
+See the [identity, verified edits and publication plan](spec/contacts-boundaries-plan.md)
+for proposed changes to these boundaries.
 
 ## End-to-end data flow
 
