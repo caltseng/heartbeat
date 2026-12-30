@@ -48,7 +48,11 @@ In `src/contacts/`, `core/` imports no siblings.
 ## Commands
 
 Run `npm run <script> -- <args>`. Builds need a new, empty output folder.
-Exit **0**: success; **2**: partial; **1**: failure without publishing.
+Exit **0**: success; **2**: partial; **1**: failure. For `contacts:refresh`,
+a failure before publication leaves dashboard targets unchanged, but an
+interruption during publication can leave some targets updated and others
+unchanged. See the [refresh recovery procedure](runbooks/private-refresh.md#3-failure-or-rollback)
+for the receipt, resume and rollback.
 
 | Script | Entry point | What it does |
 | --- | --- | --- |
