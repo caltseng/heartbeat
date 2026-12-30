@@ -111,6 +111,9 @@ bind extraction receipt; build once. Require a passing critical-field gate and
 verified manifest (CSV or saved People alone exempt). Verify locked Graphiti at
 build/publication; `rendererDigest` hashes its LF inline script (SHA-256).
 Check `connections.html` before Chromium (**797 px**, **320 px**) and publication.
+Fresh and resumed builds must keep Gmail coverage from every target and any
+`--gmail-previous` baseline. The refresh checks again with all target locks held
+before writing. Only losses explicitly allowed by `--gmail-remove` can pass.
 Prepare recoveries; back up and remove obsolete pages; copy verified
 photos/pages, Home last. Never publish exports/manifests.
 
