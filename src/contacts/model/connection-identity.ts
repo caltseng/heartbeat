@@ -359,13 +359,16 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [],
     const others = [...new Set(visible.map(resolve))].sort();
     const direct = count === 1;
     const matches = others.filter(a => correspondents.has(a));
-    const exact = direct && visible.find(address => correspondents.has(address));
-    const people = direct ? (exact ? [exact] : matches.slice(0, 1)) : matches;
+    const exact = direct ? visible.filter(address => correspondents.has(address)) : [];
+    const people = exact.length ? exact.sort() : matches;
     if (!people.length) continue;
-    // Keep blind addresses out of projected identities, labels and roster keys.
-    const key = JSON.stringify([direct ? people : others, direct]), found = threads.get(key);
+    // Direct activity is per mailbox; projected members retain every observed correspondent spelling.
+    // Blind addresses are never included in either key.
+    const key = JSON.stringify([direct ? [keyOf(people[0])] : others, direct]), found = threads.get(key);
     if (found) {
       found.dates.add(row.timestamp);
+      if (direct && people.some(address => !found.people.includes(address)))
+        found.people = [...new Set([...found.people, ...people])].sort();
       if (row.timestamp > found.latest) found.latest = row.timestamp;
     } else threads.set(key, { key, people, direct, latest: row.timestamp, dates: new Set([row.timestamp]) });
   }

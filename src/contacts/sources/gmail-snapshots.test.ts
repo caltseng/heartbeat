@@ -103,7 +103,9 @@ test('native Gmail retains blind recipients from repeated messages and partial c
   ])));
   fs.writeFileSync(newer, JSON.stringify(snapshot('private', '2026-11-25T00:00:00.000Z', [message])));
   const fake = fakeGmail([{ id: 't1', messages: [{ id: 'm1', date: '2026-11-01T10:00:00Z',
-    sender: owner, toRecipients: ['ada@example.invalid'], labelIds: ['SENT'] }] }]);
+    sender: owner, toRecipients: ['ada@example.invalid'], labelIds: ['SENT'] },
+  { id: 'm2', date: '2026-11-01T10:00:00Z', sender: owner, toRecipients: ['ada@example.invalid'],
+    bccRecipients: [], labelIds: ['SENT'] }] }]);
   const { file } = retrieveGmailMetadata({ account: owner, start: '2026-11-01', end: '2026-11-26',
     maxCalls: 10, maxMinutes: 1, output: fs.mkdtempSync(path.join(folder, 'gws-')) },
   { execute: fake.execute, now: () => Date.parse('2026-11-27T00:00:00Z') });

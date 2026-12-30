@@ -152,18 +152,23 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
 
 test('Wrapped counts alias replies but not mail with an additional known blind recipient', () => {
   const address = 'ada.fixture+test@googlemail.com', owner = 'owner@example.invalid', asOf = '2026-06-01T00:00:00Z';
-  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${address}\n`), 'synthetic', asOf);
+  const otherAddress = 'ada.fixture@gmail.com';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value,E-mail 2 - Value\nAda Fixture,${address},${otherAddress}\n`),
+    'synthetic', asOf);
   const sent = { direction: 'sent' as const, from: owner, to: [address], cc: [] as string[] };
   const gmail: GmailSource = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: asOf,
     completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
       { ...sent, timestamp: '2026-03-01T12:00:00Z', bcc: ['blind@example.invalid'] },
-      { ...sent, timestamp: '2026-03-02T12:00:00Z', to: ['ada.fixture@gmail.com'] },
+      { ...sent, timestamp: '2026-03-02T12:00:00Z', to: [address, otherAddress] },
       { timestamp: '2026-03-08T12:00:00Z', direction: 'received', from: 'adafixture@gmail.com', to: [owner], cc: [] },
       { ...sent, timestamp: '2026-03-09T12:00:00Z', bcc: ['blind@example.invalid'] }
     ] };
   const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
   const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, muse: [], timeZone: 'UTC', buildAt: asOf });
   const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
+  const directChats = graph.chats.filter(chat => chat.platform === 'gmail' && chat.kind === 'one-to-one');
+  assert.equal(directChats.length, 1);
+  assert.deepEqual([...graph.gmailDirect!.chats], [address, otherAddress].sort().map(value => [value, directChats[0].id]));
   assert.deepEqual(report.coverage.gmail, { rows: 4, inWindow: 4, outsideWindow: 0, direct: 2, shared: 2, unlinked: 0, duplicates: 0 });
   assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
   assert.doesNotMatch(JSON.stringify(report), /blind@example\.invalid/);

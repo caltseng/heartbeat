@@ -1444,8 +1444,8 @@ function collectGmailEntries(context: ConnectionContext) {
       // Direct and shared threads can have the same visible correspondents.
       context.fieldTrace.chats.set(`gmail-thread|${thread.key}`, chat.id);
       context.activityDatesByChat.set(chat.id, thread.dates);
-      if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
+        if (thread.direct) context.gmailDirect.chats.set(address, chat.id);
         let member = members.get(address);
         if (!member) {
           member = { source: 'gmail', address };
