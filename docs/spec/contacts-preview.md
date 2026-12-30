@@ -43,6 +43,9 @@ invalid instants fail.
 
 **People** filters by source/tag, sorts by recency/name and omits blank
 households. **Activity** groups one-to-one contact separately, by month/source.
+Under **About this data**, Google Messages counts are unavailable without a
+message capture. A capture or conversation selection with no observations shows
+zero assessed messages, not zero messages in the full history.
 Gmail includes known correspondents' replies; SQLite uses selected snapshots and
 latest reviewed day. Distinguish inferred Messages dates from Muse timestamps.
 
