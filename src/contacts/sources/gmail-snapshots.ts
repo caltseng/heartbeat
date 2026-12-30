@@ -51,7 +51,8 @@ const UNCONFIRMED_COVERAGE: GmailSource['coverage'] = { start: null, end: null, 
 
 function withoutUnconfirmedActivity(source: GmailSource): GmailSource {
   return hasConfirmedGmailAccount(source) ? source :
-    { ...source, account: null, coverage: UNCONFIRMED_COVERAGE, observations: [] };
+    { ...source, account: null, coverage: UNCONFIRMED_COVERAGE, observations: [],
+      ...(source.nativeProvenance ? { nativeProvenance: { ...source.nativeProvenance, duplicateProviderIdsCollapsed: 0 } } : {}) };
 }
 
 function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {

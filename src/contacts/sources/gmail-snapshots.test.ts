@@ -8,6 +8,7 @@ import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { buildCoverageLedger } from '../preview/coverage-ledger.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import { wrappedReport } from '../reports/wrapped.ts';
@@ -119,7 +120,7 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
   const extra = sent('extra', 't2', 'Bo Fixture <bo@example.invalid>', at);
   extra.message.payload.headers[0].value = `Unconfirmed Alias <${alias}>`;
   const older = '2026-11-20T00:00:00.000Z', newer = '2026-11-25T00:00:00.000Z';
-  const unconfirmed = write('unconfirmed', { ...snapshot('private', newer, [overlap, extra]),
+  const unconfirmed = write('unconfirmed', { ...snapshot('private', newer, [overlap, extra, extra]),
     accountEvidence: 'provider-reported' });
   const empty = write('empty', snapshot('private', older, []));
   const full = write('full', snapshot('private', older, [confirmed]));
@@ -148,11 +149,16 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
     const wrapped = wrappedReport(imported, graph, { asOf: '2026-12-01T00:00:00Z', timeZone: 'UTC' });
     assert.deepEqual(wrapped.coverage.gmail,
       { rows: count, inWindow: count, direct: count, outsideWindow: 0, shared: 0, unlinked: 0, duplicates: 0 });
+    const freshness = buildCoverageLedger(imported, graph, '2026-11-26T00:00:00Z')
+      .sources.find(source => source.source === 'gmail');
+    assert.equal(freshness?.asOf, expectedOwners.length ? '2026-11-20' : null);
+    assert.equal(freshness?.nextAction, 'Refresh the saved Gmail metadata.');
 
     const result = importContactCSV(options);
     const preview = path.dirname(result.file);
     const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
     assert.equal(report.gmail.records, count);
+    assert.equal(report.gmail.nativeEvidence?.duplicateProviderIdsCollapsed, 0);
     if (files.includes(unconfirmed)) {
       const saved = imported.gmailComparison.snapshots.find(source => source.retrievedAt === newer);
       assert.ok(saved);
