@@ -14,11 +14,11 @@ other person. Group chats are **shared activity** instead.
 
 **Draft** — a saved choice, such as a tag, not yet written to the Sheet.
 
-**Exit code** — the number a command finishes with: **0** done, **2** built but
-partial, **1** failed. A private refresh failure before publication leaves
-dashboard targets unchanged. An interruption during publication can update
-some targets but not others. See the [refresh recovery procedure](../runbooks/private-refresh.md#3-failure-or-rollback)
-for the receipt, resume and rollback.
+**Exit code** — the number a command finishes with: **0** done,
+**2** built but partial, **1** failed.
+A private refresh failure before publication changes no targets; interrupted
+publication can update only some.
+[Receipt, resume and rollback](../runbooks/private-refresh.md#3-failure-or-rollback).
 
 **Household** — people your Sheet groups together on purpose, never by a shared
 surname or address.

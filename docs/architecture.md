@@ -1,8 +1,7 @@
 # Heartbeat architecture and local data flow
 
-Heartbeat is a local saved-file pipeline. [Privacy](privacy.md) governs access.
-See the [identity, verified edits and publication plan](spec/contacts-boundaries-plan.md)
-for proposed changes to these boundaries.
+Heartbeat is a local saved-file pipeline ([privacy](privacy.md),
+[proposed boundaries](spec/contacts-boundaries-plan.md)).
 
 ## End-to-end data flow
 
@@ -20,9 +19,8 @@ flowchart LR
   helper -->|approved writes| sheet
 ```
 
-The Sheet owns people, households and tags; [other sources](import-data.md) supply
-dated metadata. Builds match activity by exact address or reviewed links.
-[Build gates](spec/README.md#build-gates), [refresh and rollback](runbooks/private-refresh.md),
+The Sheet owns people, households and tags. Builds match [source metadata](import-data.md)
+by exact address or reviewed links. [Build gates](spec/README.md#build-gates),
 [Sheet helper](spec/contacts-identity-review.md#sheet-helper).
 
 ## Module map
@@ -43,16 +41,13 @@ In `src/contacts/`, `core/` imports no siblings.
 | store/ | Synthetic SQLite store, dashboard and maintenance |
 | dev/ | Synthetic demos, rehearsal, fakes and the `gwscli` contract snapshot |
 
-`scripts/` holds the test runner, checks and docs asset generators.
-
 ## Commands
 
-Run `npm run <script> -- <args>`. Builds need a new, empty output folder.
-Exit **0**: success; **2**: partial; **1**: failure. For `contacts:refresh`,
-a failure before publication leaves dashboard targets unchanged, but an
-interruption during publication can leave some targets updated and others
-unchanged. See the [refresh recovery procedure](runbooks/private-refresh.md#3-failure-or-rollback)
-for the receipt, resume and rollback.
+`npm run <script> -- <args>`; build into a new, empty folder.
+Exit **0**: success; **2**: partial; **1**: failure.
+Private refresh failures before publication leave targets unchanged; interrupted
+publication can update only some targets.
+[Receipt, resume and rollback](runbooks/private-refresh.md#3-failure-or-rollback).
 
 | Script | Entry point | What it does |
 | --- | --- | --- |
@@ -114,9 +109,7 @@ Removed: `contacts:retrieve-recurring` ([disabled](privacy.md#recurring-metadata
 ## Where private files live
 
 Keep [private files](spec/contacts-data-schema.md#saved-files-and-browser-state)
-local and out of Git ([privacy policy](privacy.md)).
-[Run folders and receipts](runbooks/private-refresh.md).
-Ignored `.private/contacts/` is synthetic-only.
+local and out of Git. Ignored `.private/contacts/` is synthetic-only.
 
 ## Synthetic SQLite foundation
 
