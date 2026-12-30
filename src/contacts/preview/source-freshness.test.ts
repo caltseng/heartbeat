@@ -206,7 +206,7 @@ test('saved cards and available imports have actionable steps and honest counts 
     coverage: { ...coverage, completeness: 'complete' } });
   const { sources } = workspace([fromSaved, fromComplete]);
   const section = sources.match(/<section class="source-overview" id="data-sources"[^]*?<\/section>/)[0];
-  assert.match(section, />Import guide<\/summary>\s*<p>Viewing saved data is offline\.[^<]*Get fresh approval for new access, pairing, changes to the approved scope or exceeding a limit\./);
+  assert.match(section, />Import guide<\/summary>\s*<p>View saved data offline\.[^<]*Get fresh approval for new access, pairing, scope changes or exceeding limits\./);
   assert.match(section, /href="https:\/\/github\.com\/caltseng\/heartbeat\/blob\/main\/docs\/privacy\.md#standing-owner-approval-for-routine-bounded-runs">standing approval limits<\/a>/);
   const cards = [...section.matchAll(/<article[^>]* id="source-([^"]+)"[^]*?<\/article>/g)];
   assert.deepEqual(cards.map(card => card[1]), ['email', 'text-messages', ...IMPORT_GUIDE.map(guide => guide.id)
@@ -216,7 +216,7 @@ test('saved cards and available imports have actionable steps and honest counts 
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
     if (id === 'google-sheets') {
-      assert.match(html, /Only start the connected Sheet helper when the owner explicitly directs it\.[^]*?Other copies do not write to the Sheet\./);
+      assert.match(html, /Only start the connected Sheet helper when the owner asks:[^]*?Other copies cannot write to the Sheet\./);
     }
     if (id === 'text-messages') {
       assert.match(html, /<summary class="ui-disclosure">Use the browser<\/summary>[^]*?<code>--observations<\/code>/);

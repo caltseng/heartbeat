@@ -1,6 +1,6 @@
 # Import data
 
-Viewing saved data is offline. Standing approval covers only routine imports within the documented limits. Get fresh approval for new access, pairing, changes to the approved scope or exceeding a limit. Keep original exports outside Git in a private import folder. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
+View saved data offline. Routine imports must stay within standing approval limits. Get fresh approval for new access, pairing, scope changes or exceeding limits. Keep original exports private and outside Git; they may contain messages even without media. Build each preview in an existing empty private folder.
 
 See the [standing approval limits](privacy.md#standing-owner-approval-for-routine-bounded-runs).
 
@@ -13,7 +13,7 @@ Contact names, emails, phones and households; no message dates or photos.
 1. In Google Sheets, open the approved workbook and confirm the People tab and rows to read.
 2. Save the approved refresh request in your private import folder.
 3. Refresh with `npm run contacts:refresh -- --request "<approved-refresh.json>" --output "<fresh-private-dir>"`.
-4. Only start the connected Sheet helper when the owner explicitly directs it. Run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link to save tags to the Sheet. Other copies do not write to the Sheet.
+4. Only start the connected Sheet helper when the owner asks: run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link to save tags. Other copies cannot write to the Sheet.
 
 ## Gmail
 
@@ -103,18 +103,16 @@ message text even without media.
 
 ## Google Messages via Muse
 
-Use this phone-only option without browser pairing. Muse reads conversations to
-answer; this is not a metadata-only read. Approve each phone/account, date range,
-fields, budget, processor access and private destination before starting
-([privacy rules](privacy.md#bounded-processor-access-exception)).
+Muse reads conversations on your phone without browser pairing. Before starting,
+approve each phone/account, date range, fields, budget, processor access and
+private destination ([privacy rules](privacy.md#bounded-processor-access-exception)).
 
 1. Replace `<start date>`; replace `<name>` with one approved older conversation
    or remove that sentence. Copy the query below into Muse on your phone.
 2. Stop if the reply contains anything beyond approved metadata. Save each
    phone's JSON unchanged in a fresh private folder outside Git; don't paste it
    into agent chat. Different phones may return different chats and dates.
-3. Repeat `--muse "<texts.json>"` once per phone in your `contacts:csv` command.
-   The [standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs) covers importing it.
+3. Within the standing approval limits, pass `--muse "<texts.json>"` to `contacts:csv` per phone.
    Keep existing `--observations` and decision inputs. Gaps mean unknown activity.
 
 ```text
