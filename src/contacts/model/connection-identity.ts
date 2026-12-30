@@ -274,7 +274,8 @@ function initials(label: string): string {
 const gmailMailbox = (address: string) =>
   /@(?:gmail|googlemail)\.com$/i.test(address) ? mailboxKey(address) ?? address : address;
 
-function gmailMailboxKey(contacts: readonly SavedContact[] = []) {
+function gmailMailboxKey(contacts?: readonly SavedContact[] | null) {
+  if (!contacts?.length) return gmailMailbox;
   // Do not collapse distinct provider records even when they list the same mailbox.
   const seen = new Set<string>(), conflicted = new Set<string>();
   for (const contact of contacts) {
