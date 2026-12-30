@@ -441,7 +441,7 @@ function gmailCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes:
     note(rows.personPhoto, false, node ? !!node.photo : null);
   }
   for (const thread of people.threads) {
-    const chat = chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? '');
+    const chat = chats.get(trace?.chats.get(thread.key) ?? '');
     note(rows.chatDate, !!thread.latest, chat ? chat.latest !== null : null);
     note(rows.chatParticipants, thread.people.length > 0, chat ? hasParticipants(chat) : null);
   }
@@ -545,7 +545,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   if (input.gmail) {
     const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
     for (const thread of gmailPeople(input.gmail, owners, gmailMailboxKey(model.gmailDirect?.mailboxConflicts)).threads)
-      check('gmail', chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? ''), thread.latest);
+      check('gmail', chats.get(trace?.chats.get(thread.key) ?? ''), thread.latest);
   }
   for (const [id, { observations }] of input.whatsapp?.chats ?? []) {
     const expected = whatsappChatDate(observations, cutoff);

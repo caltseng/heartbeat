@@ -167,8 +167,11 @@ test('Wrapped counts alias replies but not mail with an additional known blind r
   const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, muse: [], timeZone: 'UTC', buildAt: asOf });
   const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
   const directChats = graph.chats.filter(chat => chat.platform === 'gmail' && chat.kind === 'one-to-one');
-  assert.equal(directChats.length, 1);
-  assert.deepEqual([...graph.gmailDirect!.chats], [address, otherAddress].sort().map(value => [value, directChats[0].id]));
+  assert.equal(directChats.length, 2);
+  const ada = graph.nodes.find(node => node.label === 'Ada Fixture');
+  assert.ok(ada);
+  for (const spelling of [address, otherAddress]) assert.equal(graph.fieldTrace?.nodes.get(`gmail|${spelling}`), ada.id);
+  assert.deepEqual(directChats.map(chat => chat.members), [[ada.id], [ada.id]]);
   assert.deepEqual(report.coverage.gmail, { rows: 4, inWindow: 4, outsideWindow: 0, direct: 2, shared: 2, unlinked: 0, duplicates: 0 });
   assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
   assert.doesNotMatch(JSON.stringify(report), /blind@example\.invalid/);
@@ -196,6 +199,27 @@ test('Wrapped agrees with the graph on mailbox conflicts inherited from reviewed
   const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
   assert.deepEqual(graph.chats.filter(chat => chat.platform === 'gmail').map(chat => chat.kind).sort(), ['one-to-one', 'shared-email']);
   assert.deepEqual(report.coverage.gmail, { rows: 2, inWindow: 2, outsideWindow: 0, direct: 1, shared: 1, unlinked: 0, duplicates: 0 });
+});
+
+test('A separately contacted unsaved Gmail alias does not erase saved direct activity', () => {
+  const owner = 'owner@example.invalid', asOf = '2026-06-01T00:00:00Z';
+  const saved = 'ada.fixture@gmail.com', unsaved = 'adafixture+tag@googlemail.com';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${saved}\n`), 'synthetic', asOf);
+  snapshot.contacts = snapshot.contacts.map(contact => ({ ...contact, idKind: 'provider' }));
+  const sent = { direction: 'sent' as const, from: owner, cc: [] as string[] };
+  const gmail: GmailSource = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: asOf,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+      { ...sent, timestamp: '2026-03-01T12:00:00Z', to: [saved] },
+      { ...sent, timestamp: '2026-03-02T12:00:00Z', to: [unsaved] }
+    ] };
+  const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, muse: [], timeZone: 'UTC', buildAt: asOf });
+  const ada = graph.nodes.find(node => node.label === 'Ada Fixture');
+  assert.ok(ada);
+  const activity = graph.chats.find(chat => chat.id === graph.gmailDirect?.chats.get(saved));
+  assert.deepEqual([activity?.latest, activity?.members, activity?.kind], ['2026-03-01T12:00:00Z', [ada.id], 'one-to-one']);
+  const report = wrappedReport({ snapshot, gmail, observations: null, muse: [], sources: [] }, graph, { asOf, timeZone: 'UTC' });
+  assert.deepEqual(report.coverage.gmail, { rows: 2, inWindow: 2, outsideWindow: 0, direct: 1, shared: 0, unlinked: 1, duplicates: 0 });
+  assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 1]]);
 });
 
 test('contacts:wrapped does not rank header-only Gmail joined by a chart name', async t => {

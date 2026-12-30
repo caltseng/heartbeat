@@ -136,7 +136,7 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
   const gmailByPerson = new Map<string, number>(), gmailByMonth = new Map<string, number>();
   if (input.gmail) {
     const seen = new Set<string>();
-    const lookup = gmailDirectLookup(graph.gmailDirect?.owner ?? [], graph.gmailDirect?.chats ?? new Map(),
+    const lookup = gmailDirectLookup(graph.gmailDirect?.owner ?? [], graph.fieldTrace?.chats,
       graph.gmailDirect?.correspondents ?? new Set(), gmailMailboxKey(graph.gmailDirect?.mailboxConflicts));
     gmail.rows = input.gmail.observations.length;
     for (const row of input.gmail.observations) {

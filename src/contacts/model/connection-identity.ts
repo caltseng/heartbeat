@@ -324,16 +324,25 @@ function gmailCorrespondentLookup(correspondents: ReadonlySet<string>, keyOf: (a
   return (address: string) => correspondents.has(address) ? address : addresses.get(keyOf(address)) ?? address;
 }
 
-function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string>,
+function gmailExactCorrespondents(visible: readonly string[], correspondents: ReadonlySet<string>, resolve: (address: string) => string) {
+  const exact = visible.filter(address => correspondents.has(address)).sort();
+  if (exact.length || !visible.length) return exact;
+  const fallback = resolve(visible[0]);
+  return correspondents.has(fallback) ? [fallback] : [];
+}
+
+const gmailThreadKey = (people: readonly string[], direct: boolean) => `gmail-thread|${JSON.stringify([people, direct])}`;
+
+function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string> | undefined,
   correspondents: ReadonlySet<string>, keyOf = gmailMailbox) {
   const participants = gmailParticipants(owner, keyOf);
   const resolve = gmailCorrespondentLookup(correspondents, keyOf);
   return (row: GmailRow) => {
     const { visible, count } = participants.roster(row);
-    const address = visible.find(value => correspondents.has(value)) ?? visible[0];
+    const people = count === 1 ? gmailExactCorrespondents(visible, correspondents, resolve) : [];
     return { count, chat: row.direction !== 'unknown' && row.from !== null &&
-      (row.direction !== 'sent' || participants.isOwner(row.from)) && count === 1 && address !== undefined ?
-      chats.get(resolve(address)) : undefined };
+      (row.direction !== 'sent' || participants.isOwner(row.from)) && people.length ?
+      chats?.get(gmailThreadKey(people, true)) : undefined };
   };
 }
 
@@ -359,16 +368,12 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [],
     const others = [...new Set(visible.map(resolve))].sort();
     const direct = count === 1;
     const matches = others.filter(a => correspondents.has(a));
-    const exact = direct ? visible.filter(address => correspondents.has(address)) : [];
-    const people = exact.length ? exact.sort() : matches;
+    const people = direct ? gmailExactCorrespondents(visible, correspondents, resolve) : matches;
     if (!people.length) continue;
-    // Direct activity is per mailbox; projected members retain every observed correspondent spelling.
-    // Blind addresses are never included in either key.
-    const key = JSON.stringify([direct ? [keyOf(people[0])] : others, direct]), found = threads.get(key);
+    // Mailbox equivalence determines directness, not whether different saved address rosters can be merged.
+    const key = gmailThreadKey(direct ? people : others, direct), found = threads.get(key);
     if (found) {
       found.dates.add(row.timestamp);
-      if (direct && people.some(address => !found.people.includes(address)))
-        found.people = [...new Set([...found.people, ...people])].sort();
       if (row.timestamp > found.latest) found.latest = row.timestamp;
     } else threads.set(key, { key, people, direct, latest: row.timestamp, dates: new Set([row.timestamp]) });
   }

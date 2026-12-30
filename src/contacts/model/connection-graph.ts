@@ -1442,10 +1442,11 @@ function collectGmailEntries(context: ConnectionContext) {
       if (kind === 'shared-email') context.generatedGroupLabels.set(chat.id,
         { names: thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address) });
       // Direct and shared threads can have the same visible correspondents.
-      context.fieldTrace.chats.set(`gmail-thread|${thread.key}`, chat.id);
+      context.fieldTrace.chats.set(thread.key, chat.id);
       context.activityDatesByChat.set(chat.id, thread.dates);
       for (const address of thread.people) {
-        if (thread.direct) context.gmailDirect.chats.set(address, chat.id);
+        if (thread.direct && (thread.people.length === 1 || !context.gmailDirect.chats.has(address)))
+          context.gmailDirect.chats.set(address, chat.id);
         let member = members.get(address);
         if (!member) {
           member = { source: 'gmail', address };
