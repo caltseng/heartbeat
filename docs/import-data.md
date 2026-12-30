@@ -1,6 +1,8 @@
 # Import data
 
-Keep original exports in a private import folder outside Git. Approve only new accounts, sources or date ranges; routine imports have standing approval. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
+Viewing saved data is offline. Standing approval covers only routine imports within the documented limits. Get fresh approval for new access, pairing, changes to the approved scope or exceeding a limit. Keep original exports outside Git in a private import folder. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
+
+See the [standing approval limits](privacy.md#standing-owner-approval-for-routine-bounded-runs).
 
 Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).
 
@@ -11,7 +13,7 @@ Contact names, emails, phones and households; no message dates or photos.
 1. In Google Sheets, open the approved workbook and confirm the People tab and rows to read.
 2. Save the approved refresh request in your private import folder.
 3. Refresh with `npm run contacts:refresh -- --request "<approved-refresh.json>" --output "<fresh-private-dir>"`.
-4. To save tags, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link. Its pages save your changes; other copies are read-only.
+4. Only start the connected Sheet helper when the owner explicitly directs it. Run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link to save tags to the Sheet. Other copies do not write to the Sheet.
 
 ## Gmail
 

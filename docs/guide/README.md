@@ -1,8 +1,11 @@
 # Heartbeat user guide
 
-Heartbeat shows contacts and saved message dates offline. It never sends
-messages, runs on a schedule or uploads data. Missing dates mean "unknown",
-not "no contact".
+You can view contacts and saved message dates offline. The optional
+[connected Sheet helper](save-to-sheet.md) writes changes to the Sheet only
+when the owner explicitly authorizes its use. Imports follow the
+[standing approval limits](../privacy.md#standing-owner-approval-for-routine-bounded-runs).
+Heartbeat does not send messages or retrieve data on a schedule. Missing dates
+mean "unknown", not "no contact".
 
 ![Home with fictional people](../assets/screenshots/home.png)
 
