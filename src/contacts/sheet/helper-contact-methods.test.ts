@@ -160,7 +160,9 @@ test('the side panel adds contact info through the helper with read-back and Und
   t.after(() => sheet.helper.close());
   const call = (method: string, urlPath: string, value?: unknown, origin = `http://127.0.0.1:${port}`) =>
     api(port, method, urlPath, value, origin);
-  const body = { kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, contactId: 'contact-b',
+  const generation = (await call('GET', '/v1/status')).body.contactMethodGeneration;
+  assert.equal(typeof generation, 'string');
+  const body = { kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, generation, contactId: 'contact-b',
     email: 'ben@example.invalid', phone: '+1 555 010 0002', before: nothing() };
   assert.equal((await call('POST', '/v1/contact-methods', body, 'null')).status, 403, 'other origins cannot add contact info');
   for (const wrongTarget of [{ spreadsheetId: 'other-sheet' }, { selectedTab: 'Other tab' }]) {
@@ -168,6 +170,15 @@ test('the side panel adds contact info through the helper with read-back and Und
     assert.equal(wrong.body.error, 'wrong_target');
     assert.equal(wrong.body.contact, undefined, 'a different target cannot expose contact info');
   }
+  const restarted = fakeSheet();
+  restarted.tab.sheetId++;
+  const restartedPort = await restarted.helper.listen();
+  t.after(() => restarted.helper.close());
+  const rejected = await api(restartedPort, 'POST', '/v1/contact-methods', body, `http://127.0.0.1:${restartedPort}`);
+  assert.deepEqual([rejected.body.state, rejected.body.notWritten, rejected.body.contact], ['conflict', true, null]);
+  assert.match(rejected.body.message, /helper restarted/);
+  assert.equal(restarted.receipts.length, 0);
+  assert.equal(restarted.tab.values[2][3], '[]');
   assert.equal(sheet.receipts.length, 0);
 
   const saved = await call('POST', '/v1/contact-methods', body);
@@ -197,6 +208,21 @@ test('the side panel adds contact info through the helper with read-back and Und
   assert.deepEqual(sheet.tab.values[2].slice(3, 5), ['[]', '[]']);
 });
 
+test('a declined write with matching read-back does not create a contact save or Undo', async t => {
+  const sheet = fakeSheet(() => { throw new Error('synthetic unconfirmed update'); });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
+  const generation = (await call('GET', '/v1/status')).body.contactMethodGeneration;
+  const response = await call('POST', '/v1/contact-methods', {
+    kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, generation, contactId: 'contact-b',
+    email: 'ben@example.invalid', before: nothing()
+  });
+  assert.deepEqual(response.body, { state: 'conflict', message: 'This contact info is already in your Sheet.',
+    contact: { emails: ['ben@example.invalid'], phones: [] } });
+  assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
+});
+
 test('contact info saves reject merged rows before writing and cannot confirm a newly merged row', async t => {
   const marker = HEADERS.length;
   const sheet = fakeSheet(values => { values[2][marker] = 'contact-a'; });
@@ -205,7 +231,8 @@ test('contact info saves reject merged rows before writing and cannot confirm a 
   sheet.tab.values[0].push(MERGED_INTO_COLUMN);
   sheet.tab.values[2][marker] = 'contact-a';
   const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
-  const body = { kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, contactId: 'contact-b',
+  const generation = (await call('GET', '/v1/status')).body.contactMethodGeneration;
+  const body = { kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, generation, contactId: 'contact-b',
     email: 'ben@example.invalid', before: nothing() };
   const blocked = await call('POST', '/v1/contact-methods', body);
   assert.deepEqual([blocked.body.state, blocked.body.notWritten, blocked.body.contact], ['conflict', true, null]);

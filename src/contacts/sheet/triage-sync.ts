@@ -903,12 +903,15 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { state: 'saved', message: 'Saved to Sheet and read back.', household: shown(saved) };
   }
 
-  // Adds an email or phone number to one person; returns the read-back lists and the save to undo.
+  // Only a confirmed write with matching read-back gets an Undo.
+  const contactMethodGeneration = crypto.randomUUID();
   async function addContactMethod(body: unknown) {
     const add = contactMethodAdd(body);
-    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown };
+    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown; generation?: unknown };
     requireValue(target.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
       'The helper is connected to a different Sheet.', 'wrong_target');
+    if (target.generation !== contactMethodGeneration) return { state: 'conflict', notWritten: true, contact: null,
+      message: 'The Sheet helper restarted. Refresh this page before trying again.' };
     const { values, sheetId } = await read(checkedGridId);
     const plan = planContactMethodAdd(add, values, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
@@ -918,7 +921,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const after = currentMethods(selected, add.contactId);
     if (!after) return { state: 'conflict', message: declined ??
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
-    if (!applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
+    if (declined !== null || !applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
       after.phones.join('\n') !== plan.desired.phones.join('\n'))
       return { state: 'conflict', message: contactMethodReadbackMessage(add, after),
         contact: after };
@@ -1133,7 +1136,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method === 'GET' && req.url === '/v1/status') {
       send(200, { kind: 'heartbeat-triage-sync', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
-        writes: canWrite, syncedAt, ...(sameOrigin && aliasRevision ? { aliasRevision, mergedIds } : {}) });
+        writes: canWrite, syncedAt, ...(sameOrigin ? { contactMethodGeneration } : {}),
+        ...(sameOrigin && aliasRevision ? { aliasRevision, mergedIds } : {}) });
       return;
     }
     // Owner edits are made only on the helper's own pages, never by another origin.

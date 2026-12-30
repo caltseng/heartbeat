@@ -92,7 +92,8 @@ related tags and Sheet status.
 phone number, even when a postal address is saved. An Add that finds newer Sheet
 values shows them in the panel and says whether the requested info is already
 there. It does not overwrite a different edit or offer Undo for an unconfirmed
-write. Confirmed writes can still be undone.
+write. Confirmed writes can still be undone. If the helper restarts while the
+form is open, refresh the page before retrying.
 
 ## Saved People identity source and per-build review
 

@@ -1594,7 +1594,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
         break;
       }
       case 'GET /v1/status':
-        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true,
+        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true, contactMethodGeneration: 'synthetic',
           ...mergeState() })); break;
       case 'POST /v1/sheet-merges/review':
         req.resume(); res.end(json({ state: 'ready', reviewed: 'a'.repeat(64), rows: [2, 16], names: ['Maya Rivera', 'Maya Rivera'],
@@ -1664,7 +1664,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
           window.fetch=(url,options)=>{
             if(url!=='/v1/contact-methods')return originalFetch(url,options);
             const body=JSON.parse(options.body);
-            if(body.contactId!=='c-maya'||body.spreadsheetId!=='example-sheet'||body.selectedTab!=='Contacts'||
+            if(body.contactId!=='c-maya'||body.spreadsheetId!=='example-sheet'||body.selectedTab!=='Contacts'||body.generation!=='synthetic'||
               body.email!==entered||body.before.emails.length||body.before.phones.length)
               throw Error('Unexpected contact request');
             if(++calls===1)return Promise.reject(new TypeError('Synthetic lost response'));

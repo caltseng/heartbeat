@@ -22,7 +22,7 @@ const EMAIL = /^[^\s@<>()[\],;:"]+@[^\s@<>()[\],;:"]+\.[^\s@<>()[\],;:"]+$/;
 export function contactMethodAdd(value: unknown): ContactMethodAdd {
   requireValue(!!value && typeof value === 'object' && !Array.isArray(value), 'Expected contact info to add.', 'invalid_contact');
   const v = value as Record<string, unknown>;
-  requireValue(Object.keys(v).every(key => ['kind', 'contactId', 'email', 'phone', 'before', 'spreadsheetId', 'selectedTab'].includes(key)) &&
+  requireValue(Object.keys(v).every(key => ['kind', 'contactId', 'email', 'phone', 'before', 'spreadsheetId', 'selectedTab', 'generation'].includes(key)) &&
     v.kind === 'contact-method-add', 'Expected contact info to add.', 'invalid_contact');
   requireValue(typeof v.contactId === 'string' && v.contactId.length > 0 && v.contactId.length <= 200 &&
     v.contactId === v.contactId.trim() && !controls.test(v.contactId), 'Invalid Contact ID.', 'invalid_contact');

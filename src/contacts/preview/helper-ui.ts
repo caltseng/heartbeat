@@ -59,7 +59,7 @@ $('#app-saves').insertAdjacentHTML('beforeend',${JSON.stringify(SHEET_SAVES)});
 detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.stringify(HOUSEHOLD)});
 // Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
 const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
-let helperReady=false;
+let helperReady=false,contactMethodGeneration=null;
 const contactAreas=new Map();
 async function helperCall(path,body){
  const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)}),headers={};
@@ -112,6 +112,7 @@ async function sheetStatus(refreshHousehold=true){
  let state=null;
  try{state=await helperCall('/v1/status');}catch{}
  helperReady=state?.kind==='heartbeat-triage-sync'&&state.spreadsheetId===data.sheet.id&&state.selectedTab===data.sheet.tab;
+ contactMethodGeneration=helperReady&&typeof state.contactMethodGeneration==='string'?state.contactMethodGeneration:null;
  showSheetMerges(helperReady?state:null);
  if(savesOpen)reveal(savesOpen,helperReady);
  for(const [area,person] of contactAreas)if(area.isConnected&&!area.hidden)contactAdd(area,person);
@@ -283,7 +284,8 @@ function redrawContact(area,person){
 // People with no saved email or phone can add one here; it goes to the Sheet through the helper, is read back and can be undone.
 function contactAdd(area,person){
  contactAreas.set(area,person);
- const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&person?.taggable&&
+ const generation=contactMethodGeneration;
+ const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&generation!==null&&person?.taggable&&
   !person.contact?.methods.some(method=>method.type==='email'||method.type==='phone');
  // Status refreshes (window focus, read-back) keep an open form or a running save for the same person.
  if(ok&&old?.dataset.key===person.key)return;
@@ -310,7 +312,7 @@ function contactAdd(area,person){
   save.disabled=cancel.disabled=true;status.textContent='Saving to your Sheet…';
   try{
    const result=await helperCall('/v1/contact-methods',{kind:'contact-method-add',contactId:person.id,
-    spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,
+    spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,generation,
     ...(email?{email}:{}),...(phone?{phone}:{}),before:{emails:list('email'),phones:list('phone')}});
    if(!result.contact||(result.state!=='saved'&&result.state!=='conflict')){
     status.textContent=result.message;save.disabled=cancel.disabled=false;return;
