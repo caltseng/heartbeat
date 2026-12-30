@@ -19,10 +19,10 @@ See **Saved links to check** or [upgrade older choices](../spec/contacts-identit
 
 Review duplicates here or in contact details. **Keep separate** hides;
 **Show kept separate** restores. **Merge rows** keeps the fuller row (earlier on
-ties). Aliases and other details count the same in either Sheet format.
+ties), counting aliases and other details equally in both formats.
 Resolve Christian conflicts. **Recent saves → Undo** also restores held
-Messages links. A merge shows at once: the other row disappears from every page,
-and the **Review links** count updates as you merge, keep separate or confirm.
+Messages links. Merged rows disappear immediately. Merging, keeping rows
+separate, and confirming matches update the **Review links** count.
 
 ## Same person or not
 
