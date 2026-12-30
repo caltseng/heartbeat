@@ -408,10 +408,10 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   const unknownPreview = path.dirname(unknownOutput.file);
   const unknownReport = JSON.parse(fs.readFileSync(path.join(unknownPreview, 'contact-import.json'), 'utf8'));
   assert.deepEqual(fs.readFileSync(path.join(unknownPreview, 'gmail.original.json')), fs.readFileSync(gmailFile));
-  assert.equal(unknownReport.gmail.records, 1);
+  assert.equal(unknownReport.gmail.records, 0);
   assert.equal(unknownReport.gmail.coverage, 'unknown');
   assert.deepEqual(unknownReport.gmail.nativeEvidence.exclusions, unknown.excludedCandidates);
-  assert.deepEqual(unknownReport.gmail.nativeEvidence.selectedProviderMessageIds, ['provider-message-1']);
+  assert.deepEqual(unknownReport.gmail.nativeEvidence.selectedProviderMessageIds, []);
 
   const enriched = base([
     message(null, [], [], 'unknown', null),

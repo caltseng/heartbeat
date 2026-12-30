@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, mergeTakeoutGmailRows, readGmailMetadata,
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, hasConfirmedGmailAccount, mergeTakeoutGmailRows, readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
 // What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
@@ -46,7 +46,16 @@ function rowKey(row: GmailRow) {
     `row:${JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []])}`;
 }
 
+const UNCONFIRMED_COVERAGE: GmailSource['coverage'] = { start: null, end: null, completeness: 'unknown',
+  basis: 'Gmail account not confirmed by the owner' };
+
+function withoutUnconfirmedActivity(source: GmailSource): GmailSource {
+  return hasConfirmedGmailAccount(source) ? source :
+    { ...source, account: null, coverage: UNCONFIRMED_COVERAGE, observations: [] };
+}
+
 function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {
+  source = withoutUnconfirmedActivity(source);
   const threads = new Set<string>(), participants = new Set<string>();
   let datedMessages = 0, legacyThreads = 0, latest: string | null = null;
   for (const row of source.observations) {
@@ -95,12 +104,14 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
   requireGwscliPredecessors(unique);
   const snapshots = [...unique.values()].sort((a, b) => (a.retrievedAt ?? '') < (b.retrievedAt ?? '') ? -1 :
     (a.retrievedAt ?? '') > (b.retrievedAt ?? '') ? 1 : a.inputDigest < b.inputDigest ? -1 : 1);
-  const accounts = new Set(snapshots.map(source => source.account).filter(account => account !== null));
+  // Filter before deduplication: even matching provider IDs do not authorize enrichment across this boundary.
+  const confirmed = snapshots.filter(hasConfirmedGmailAccount);
+  const accounts = new Set(confirmed.map(source => source.account));
   requireValue(accounts.size <= 1, 'Saved Gmail copies are from different accounts; merge only one mailbox.', 'gmail_account_mismatch');
   const rows = new Map<string, GmailRow>();
   const takeout = new Map<string, GmailRow>();
   let duplicatesRemoved = 0;
-  for (const source of snapshots) {
+  for (const source of confirmed) {
     const fromTakeout = source.nativeProvenance?.connector === GMAIL_TAKEOUT_CONNECTOR;
     const copies = fromTakeout ? takeout : rows;
     for (const row of source.observations) {
@@ -123,14 +134,14 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
     if (saved) duplicatesRemoved++;
     rows.set(key, saved ? mergeTakeoutGmailRows(row, saved) : row);
   }
-  const newest = snapshots.at(-1);
+  const newest = confirmed.at(-1) ?? snapshots.at(-1);
   const account = [...accounts][0] ?? null;
   const known = (values: (string | null)[]) => values.every(value => value !== null) ? values as string[] : null;
-  const starts = known(snapshots.map(source => source.coverage.start)), ends = known(snapshots.map(source => source.coverage.end));
-  const asOfs = snapshots.map(source => source.asOf ?? null).filter((value): value is string => value !== null).sort();
-  const completeness = new Set(snapshots.map(source => source.coverage.completeness));
+  const starts = known(confirmed.map(source => source.coverage.start)), ends = known(confirmed.map(source => source.coverage.end));
+  const asOfs = confirmed.map(source => source.asOf ?? null).filter((value): value is string => value !== null).sort();
+  const completeness = new Set(confirmed.map(source => source.coverage.completeness));
   const [shared] = completeness;
-  const natives = snapshots.filter(source => source.nativeProvenance);
+  const natives = confirmed.filter(source => source.nativeProvenance);
   const observations = [...rows.values()];
   const selected = new Set(observations.map(row => row.providerMessageId).filter(Boolean));
   const nativeProvenance = natives.length ? { ...natives.at(-1).nativeProvenance,
@@ -141,9 +152,10 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
   return {
     account, accountEvidence: account !== null ? 'owner-confirmed' : newest.accountEvidence,
     retrievedAt: newest.retrievedAt ?? null, asOf: asOfs.at(-1) ?? null,
-    coverage: { start: starts ? starts.sort()[0] : null, end: ends ? ends.sort().at(-1) : null,
-      completeness: completeness.size === 1 && (shared !== 'complete' || windowsTouch(snapshots)) ? shared : 'partial',
-      basis: [...new Set(snapshots.map(source => source.coverage.basis))].join('; ') },
+    coverage: confirmed.length === 0 ? UNCONFIRMED_COVERAGE :
+      { start: starts ? starts.sort()[0] : null, end: ends ? ends.sort().at(-1) : null,
+        completeness: completeness.size === 1 && (shared !== 'complete' || windowsTouch(confirmed)) ? shared : 'partial',
+        basis: [...new Set(confirmed.map(source => source.coverage.basis))].join('; ') },
     observations, ...(nativeProvenance ? { nativeProvenance } : {}),
     inputDigest: hash(JSON.stringify(['gmail-snapshots-v1', ...snapshots.map(source => source.inputDigest)])),
     snapshots, duplicatesRemoved };
@@ -201,8 +213,9 @@ function gmailCoverageComparison(merged: GmailSource & { snapshots?: GmailSource
     retrievedAt: source.retrievedAt ?? null, ...gmailCoverageSummary(source) }));
   const result = gmailCoverageSummary(merged);
   requireNoGmailLoss(result, [...snapshots, ...(previous ? [previous] : [])], removals);
-  const withoutTakeout = sources.filter(source => source.nativeProvenance?.connector !== GMAIL_TAKEOUT_CONNECTOR);
-  const baseline = withoutTakeout.length === sources.length ? previous : withoutTakeout.length
+  const confirmed = sources.filter(hasConfirmedGmailAccount);
+  const withoutTakeout = confirmed.filter(source => source.nativeProvenance?.connector !== GMAIL_TAKEOUT_CONNECTOR);
+  const baseline = withoutTakeout.length === confirmed.length ? previous : withoutTakeout.length
     ? gmailCoverageSummary(withoutTakeout.length === 1 ? withoutTakeout[0] : mergeGmailSources(withoutTakeout)) : previous ?? NO_GMAIL;
   const gain = (now: number | undefined, before: number | undefined) =>
     now === undefined || before === undefined ? null : Math.max(0, now - before);
@@ -229,7 +242,7 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
   const read = [...byDigest.values()];
   if (read.length === 1) {
     requireGwscliPredecessors(new Map([[read[0].source.inputDigest, read[0].source]]));
-    return { gmail: read[0].source, files: [read[0].file] };
+    return { gmail: withoutUnconfirmedActivity(read[0].source), files: [read[0].file] };
   }
   const merged = mergeGmailSources(read.map(item => item.source));
   return { gmail: merged, files: merged.snapshots.map(source => byDigest.get(source.inputDigest).file) };

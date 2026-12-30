@@ -1,7 +1,7 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
-import type { GmailSource } from '../sources/gmail-metadata.ts';
+import { hasConfirmedGmailAccount, type GmailSource } from '../sources/gmail-metadata.ts';
 import type { ChartMember, ConnectionOptions, GroupThreadMetadata, MuseSource, PersonMember, Platform, TextObservations } from './connection-types.ts';
 import type { GraphChat } from './connection-types.ts';
 
@@ -275,12 +275,11 @@ function initials(label: string): string {
 // count as correspondents; received-only senders (often automated) stay hidden until the owner writes to them.
 // A message is one-to-one only when exactly one non-owner address, hidden ones included, is on it.
 function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = []) {
-  const accountConfirmed = gmail.accountEvidence === 'owner-confirmed' ||
-    (gmail.accountEvidence === undefined && gmail.nativeProvenance === undefined && gmail.account !== null);
-  const eligible = accountConfirmed && gmail.account !== null ?
+  const accountConfirmed = hasConfirmedGmailAccount(gmail);
+  const eligible = accountConfirmed ?
     gmail.observations.filter(row => row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
   const sent = eligible.filter(row => row.direction === 'sent');
-  const owner = new Set([...(gmail.account === null ? [] : [gmail.account]), ...ownerAddresses,
+  const owner = new Set([...(accountConfirmed && gmail.account !== null ? [gmail.account] : []), ...ownerAddresses,
     ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
   const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !owner.has(a)));
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
