@@ -8,7 +8,7 @@ import { readProfilePhotos } from '../links/link-files.ts';
 import { readClosePortraitAssets } from '../sources/close-portrait-assets.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
 import { groupTagData } from './group-tag-panel.ts';
-import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloors } from './private-refresh-config.ts';
 import { museExportFiles } from './muse-refresh.ts';
 import { savedNativeRuns } from './committed-native.ts';
 import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
@@ -106,13 +106,13 @@ export function savedRefreshBuild(configFile: string) {
   // Saved native metadata comes only from committed, receipted protected runs, never from new collection or raw paths.
   const native = savedNativeRuns(config.nativeMetaRuns, config.nativeMetaOutputs), nativeMetaFiles = native.files;
   nativeMetaFiles.forEach(file => readNativeMetaInput(file));
-  const previousCoverageFiles = refreshCoverageBaselines(config), gmailPreviousFile = refreshGmailFloor(config);
+  const previousCoverageFiles = refreshCoverageBaselines(config), gmailPublishedFiles = refreshGmailFloors(config);
   // The refresh captures the synced Muse exports at build time; the pair reads the same verified files and pins them.
   const museFiles = [...(config.recipe.museFiles ?? []),
     ...(config.museDirectory ? museExportFiles(config.museDirectory).map(entry => entry.path) : [])];
-  const saved = { ...config.recipe, museFiles, nativeMetaFiles, previousCoverageFiles, gmailPreviousFile };
+  const saved = { ...config.recipe, museFiles, nativeMetaFiles, previousCoverageFiles, gmailPublishedFiles };
   const files = [...new Set([...config.savedBuildFiles, ...museFiles, ...config.manualRuns, ...previousCoverageFiles,
-    ...(gmailPreviousFile ? [gmailPreviousFile] : []), ...native.pinned])];
+    ...gmailPublishedFiles, ...native.pinned])];
   const sheetFile = fs.realpathSync(config.recipe.sheetFile);
   requireValue(files.every(file => fs.realpathSync(file) !== sheetFile),
     'Use an immutable copy for --reviewed-sheet or any other input that refers to the shared Sheet.',
@@ -158,7 +158,8 @@ export function pairedReadableBuild(baselineRoot: string, baseline: string, cand
       { loadWithReviewEdits: typeof loadWithReviewEdits };
     const { prepareContactPreview: prepare } = require(path.join(root, 'src', 'contacts', 'preview', 'contact-csv.ts')) as
       { prepareContactPreview: typeof prepareContactPreview };
-    const { imported, reviewEdits } = load({ ...options, sheetFile, output }, buildAt);
+    const gmailPreviousFile = options.gmailPreviousFile ?? (label === 'paired-baseline' ? options.gmailPublishedFiles[0] : undefined);
+    const { imported, reviewEdits } = load({ ...options, gmailPreviousFile, sheetFile, output }, buildAt);
     imported.snapshot.importedAt = buildAt;
     return prepare({ ...imported, reviewEdits }, reachOutRecordFile, buildAt, { ownerMissesFile, previousCoverageFiles });
   }

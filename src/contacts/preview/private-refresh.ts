@@ -14,7 +14,7 @@ import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/r
 import { importContactCSV } from './contact-csv.ts';
 import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
-import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloors } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
 import { captureMuseExports, capturedMuseFiles, museExportFiles } from './muse-refresh.ts';
@@ -449,12 +449,12 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const expectCoverageSources = Boolean(sheet || config.recipe.sheetFile || config.recipe.observationsFile ||
         config.recipe.gmailFile || museFiles.length || nativeFiles.length);
       // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
-      const gmailPreviousFile = refreshGmailFloor(config);
+      const gmailPublishedFiles = refreshGmailFloors(config);
       const coverageBaselines = () => refreshCoverageBaselines(config);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
         importContactCSV({ ...config.recipe, output: directory, museFiles, nativeMetaFiles: nativeFiles,
-          previousCoverageFiles: coverageBaselines(), gmailPreviousFile,
+          previousCoverageFiles: coverageBaselines(), gmailPublishedFiles,
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
         step = 'coverage';
         coveragePassed(path.join(directory, 'preview'), expectCoverageSources);

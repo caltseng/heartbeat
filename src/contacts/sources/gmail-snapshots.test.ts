@@ -180,10 +180,20 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
       const legacyFloor = write('legacy-floor', { schemaVersion: 1, kind: 'heartbeat-gmail-coverage', merged: legacy });
       const migrationOutput = path.join(folder, 'migration');
       fs.mkdirSync(migrationOutput);
-      const compare = (gmailPreviousFile: string, gmailFile = [full, unconfirmed]) =>
-        loadContactImport({ ...options, output: migrationOutput, gmailFile, gmailPreviousFile }).gmailComparison.previous;
+      const compare = (gmailPreviousFile: string, gmailFile = [full, unconfirmed], gmailPublishedFiles: string[] = [],
+        gmailRemovals: ['threads'] | [] = []) =>
+        loadContactImport({ ...options, output: migrationOutput, gmailFile, gmailPreviousFile, gmailPublishedFiles,
+          gmailRemovals }).gmailComparison.previous;
       const dropped = (error: unknown) => errorCode(error) === 'gmail_coverage_dropped';
       assert.deepEqual(compare(previousFile), imported.gmailComparison.merged);
+      assert.deepEqual(compare(previousFile, undefined, [legacyFloor]), imported.gmailComparison.merged);
+      const unrelated = { ...imported.gmailComparison.merged, threads: 2 };
+      const published = (schemaVersion: number) => write(`unrelated-${schemaVersion}`,
+        { schemaVersion, kind: 'heartbeat-gmail-coverage', merged: unrelated });
+      assert.throws(() => compare(previousFile, undefined, [published(1)]), dropped);
+      const newerFloor = published(2);
+      assert.throws(() => compare(previousFile, undefined, [legacyFloor, newerFloor]), dropped);
+      assert.deepEqual(compare(previousFile, undefined, [newerFloor], ['threads']), imported.gmailComparison.merged);
       assert.throws(() => compare(previousFile, [unconfirmed]), dropped, 'missing confirmed original cannot lower the floor');
       assert.throws(() => compare(legacyFloor), dropped, 'a summary alone cannot prove what was unconfirmed');
       report.gmail.inputDigest = '0'.repeat(64);

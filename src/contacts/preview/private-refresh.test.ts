@@ -286,6 +286,23 @@ test('a refresh never publishes less Gmail than the targets already show', async
   }
 });
 
+test('a saved Gmail migration manifest cannot replace newer published coverage', async t => {
+  const f = fixture(t);
+  const merged: { threads: number | null; messages: number; namedAddresses: number; latestActivity: string | null } =
+    { threads: null, messages: 0, namedAddresses: 0, latestActivity: null };
+  const prior = f.write('prior-import.json', { gmail: { coverageComparison: { merged } } });
+  f.config.recipe.args.push('--gmail-previous', prior);
+  const published = path.join(f.targets[1], 'gmail-coverage.json');
+  const newer = { ...merged, threads: 1, messages: 1 };
+  fs.writeFileSync(path.join(f.targets[0], 'gmail-coverage.json'),
+    JSON.stringify({ kind: 'heartbeat-gmail-coverage', schemaVersion: 2, merged }));
+  fs.writeFileSync(published, JSON.stringify({ kind: 'heartbeat-gmail-coverage', schemaVersion: 2, merged: newer }));
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => assert.fail('Browser verification ran after Gmail coverage dropped') }),
+  { code: 'gmail_coverage_dropped' });
+  assert.deepEqual(read(published).merged, newer);
+});
+
 test('a real critical-field gate failure stops before browser verification and publication', async t => {
   const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
   const participantMetadata: unknown[] = [];

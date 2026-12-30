@@ -138,9 +138,9 @@ export function refreshCoverageBaselines(config: Pick<ReturnType<typeof loadPriv
     ...config.targets.map(target => path.join(target, COVERAGE_LEDGER)).filter(file => fileHash(file, true) !== null)])];
 }
 
-export function refreshGmailFloor(config: ReturnType<typeof loadPrivateRefreshConfig>) {
-  return config.recipe.gmailPreviousFile ??
-    config.targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
+export function refreshGmailFloors(config: ReturnType<typeof loadPrivateRefreshConfig>) {
+  return config.targets.map(target => path.join(target, GMAIL_COVERAGE_FILE))
+    .filter(file => fileHash(file, true) !== null);
 }
 
 export function convertRefreshRecipe(legacyFile: string, templateFile: string, destination: string) {
