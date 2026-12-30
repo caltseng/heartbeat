@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hash, scriptHash } from '../core/lib.ts';
+import { phoneResolver } from '../core/identity.ts';
 import { localDate, resolvePeriod } from '../core/period.ts';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
@@ -66,6 +67,47 @@ function fixture(contacts = [contact('a'), contact('b', ['Old friends']), contac
   return { saved, graph, observations, addChat, addTexts, prepare: (selfLinks?: SelfLinks) =>
     prepareReachOut({ snapshot: saved, graph, observations, selfLinks }) };
 }
+
+test('Reach out visits each direct association once without changing contact identity or chat order', () => {
+  const a = contact('a'), b = { ...contact('b'), displayName: a.displayName };
+  const groupOnly = contact('c'), unlinked = contact('d');
+  const f = fixture([a, b, groupOnly, unlinked]);
+  const first = f.addChat(a, 'one-to-one', '2026-11-02', 'messenger');
+  const other = f.addChat(b, 'one-to-one', '2026-11-03', 'instagram');
+  const second = f.addChat(a, 'one-to-one', '2026-11-01');
+  const decoy = f.addChat(a, 'one-to-one', '2026-11-04');
+  f.addChat(a, 'group', '2026-11-05', 'messenger');
+  f.addChat(groupOnly, 'shared-email', '2026-11-06', 'gmail');
+  const chats = new Map(f.graph.chats.map(chat => [chat.id, chat]));
+  const nodesByContact = new Map(f.graph.nodes.map(node => [node.sheetContactKey, [node]]));
+  let visits = 0;
+  class CountedAssociations extends Map<string, PreviewContact> {
+    override [Symbol.iterator]() {
+      const entries = super[Symbol.iterator]();
+      const next = entries.next.bind(entries);
+      entries.next = () => {
+        const entry = next();
+        if (!entry.done) visits++;
+        return entry;
+      };
+      return entries;
+    }
+  }
+  const associations = new CountedAssociations([
+    [second.id, a], [other.id, b], [first.id, a], [decoy.id, { ...unlinked }]
+  ]);
+  const data = prepareReachOut({ snapshot: f.saved, graph: f.graph, observations: null,
+    directIndex: { chats, contactsByChat: associations, nodesByContact, phones: phoneResolver(f.saved.contacts),
+      activityContactsByChat: associations, activityNodesByContact: nodesByContact } });
+  const members = new Map(data.candidates.flatMap(candidate => candidate.members.map(member => [member.id, member] as const)));
+  assert.deepEqual(members.get(a.sourceKey)?.direct.map(row => row.day), ['2026-11-01', '2026-11-02']);
+  assert.deepEqual(members.get(b.sourceKey)?.direct.map(row => row.day), ['2026-11-03']);
+  assert.deepEqual(members.get(groupOnly.sourceKey)?.direct, []);
+  assert.deepEqual(members.get(unlinked.sourceKey)?.direct, []);
+  assert.deepEqual(members.get(a.sourceKey)?.group?.map(row => row.day), ['2026-11-05']);
+  assert.deepEqual(members.get(groupOnly.sourceKey)?.group?.map(row => row.day), ['2026-11-06']);
+  assert.equal(visits, associations.size);
+});
 
 test('Reach out requires saved contact evidence and counts group chats and group emails', () => {
   const people = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(id => contact(id));
