@@ -3,10 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { requestedWindow, placedDate } from './wrapped.ts';
+import { requestedWindow, placedDate, wrappedReport } from './wrapped.ts';
 import type { WrappedReport } from './wrapped.ts';
 import type { Observation } from '../links/messages-observations.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { projectGoogleCSV } from '../model/contact-data.ts';
+import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
 type Thread = { id: string; kind: string; idKind?: string; phones?: string[] };
@@ -145,6 +148,24 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
   assert.doesNotMatch(highlights(markdown), /Heartbeat Wrapped|new friend|reconnect|strength|score:|%|milestone|trend|gap in/i);
   assert.match(markdown, /1 unplaceable/);
   assert.doesNotMatch(markdown, /\b1 (records|people|months)\b/);
+});
+
+test('Wrapped counts alias replies but not mail with an additional known blind recipient', () => {
+  const address = 'ada.fixture+test@googlemail.com', owner = 'owner@example.invalid', asOf = '2026-06-01T00:00:00Z';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${address}\n`), 'synthetic', asOf);
+  const sent = { direction: 'sent' as const, from: owner, to: [address], cc: [] as string[] };
+  const gmail: GmailSource = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: asOf,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+      { ...sent, timestamp: '2026-03-01T12:00:00Z' },
+      { timestamp: '2026-03-08T12:00:00Z', direction: 'received', from: 'adafixture@gmail.com', to: [owner], cc: [] },
+      { ...sent, timestamp: '2026-03-09T12:00:00Z', bcc: ['blind@example.invalid'] }
+    ] };
+  const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
+  const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, muse: [], timeZone: 'UTC', buildAt: asOf });
+  const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
+  assert.deepEqual(report.coverage.gmail, { rows: 3, inWindow: 3, outsideWindow: 0, direct: 2, shared: 1, unlinked: 0, duplicates: 0 });
+  assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
+  assert.doesNotMatch(JSON.stringify(report), /blind@example\.invalid/);
 });
 
 test('contacts:wrapped does not rank header-only Gmail joined by a chart name', async t => {

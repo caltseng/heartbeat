@@ -43,8 +43,11 @@ invalid instants fail.
 
 **People** filters by source/tag, sorts by recency/name and omits blank
 households. **Activity** groups one-to-one contact separately, by month/source.
-Gmail includes known correspondents' replies; SQLite uses selected snapshots and
-latest reviewed day. Distinguish inferred Messages dates from Muse timestamps.
+Gmail includes known correspondents' replies across equivalent Gmail mailbox
+spellings without changing saved address IDs. A known blind recipient can make
+a message shared rather than one-to-one, but is not listed as a participant.
+SQLite uses selected snapshots and latest reviewed day. Distinguish inferred
+Messages dates from Muse timestamps.
 
 ## Selected Sheet identity source
 

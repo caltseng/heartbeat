@@ -9,7 +9,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupRev
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
 import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAccountKey, chatReviewNameKey, legacyChatReviewKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
-  smsGroupPresentation, participantKey, initials, gmailPeople,
+  smsGroupPresentation, participantKey, initials, gmailPeople, gmailParticipants,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
   reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -1438,7 +1438,6 @@ function collectGmailEntries(context: ConnectionContext) {
       chats.push(chat);
       if (kind === 'shared-email') context.generatedGroupLabels.set(chat.id,
         { names: thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address) });
-      context.fieldTrace.chats.set(`gmail|${JSON.stringify(thread.people)}`, chat.id);
       // Distinct threads can share their correspondents; the full non-owner roster identifies each one.
       context.fieldTrace.chats.set(`gmail-thread|${thread.key}`, chat.id);
       context.activityDatesByChat.set(chat.id, thread.dates);
@@ -1530,8 +1529,9 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
     const lookup = contactLookup(contacts ?? [], emailKey);
     const namedOwners = ownerName === undefined ? [] : [...context.gmailDirect.owner].filter(address =>
       comparableName(lookup('email', address)?.displayName) === ownerName);
-    return gmailPeople(context.gmail, [...context.selfLinks?.ownerAddresses ?? [], ...namedOwners]);
+    return gmailPeople(context.gmail, [...context.selfLinks?.ownerAddresses ?? [], ...namedOwners], address => address);
   })();
+  const gmailOwner = gmailParticipants(context.gmailDirect.owner);
   const literalOwnerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...literalGmail?.owner ?? []];
   const literalOwner = { emails: new Set(literalOwnerAddresses.map(emailKey)), phones: ownerPhones, keyOfEmail: emailKey };
   const people = peopleLinks?.people ?? [];
@@ -1568,7 +1568,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       if (!allowed && peopleLinks?.stableReview && onSheetConflict) return detectMailboxOnly ? false : hold();
       requireValue(allowed, 'A dashboard link needs a visible, non-owner Sheet contact.');
       if (detectMailboxOnly && person.members.some(member => member.source === 'gmail' &&
-        context.gmailDirect.owner.has(member.address) && literalGmail?.correspondents.has(member.address))) return true;
+        gmailOwner.isOwner(member.address) && literalGmail?.correspondents.has(member.address))) return true;
     }
     const stableEntries = person.identity?.accounts.flatMap(account => byAccount.get(account) ?? []);
     if (person.identity && (person.identity.accounts.some(account => !byAccount.has(account)) || stableEntries.some(isNativeOwner)))

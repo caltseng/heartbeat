@@ -441,7 +441,7 @@ function gmailCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes:
     note(rows.personPhoto, false, node ? !!node.photo : null);
   }
   for (const thread of people.threads) {
-    const chat = chats.get(trace?.chats.get(`gmail|${JSON.stringify(thread.people)}`) ?? '');
+    const chat = chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? '');
     note(rows.chatDate, !!thread.latest, chat ? chat.latest !== null : null);
     note(rows.chatParticipants, thread.people.length > 0, chat ? hasParticipants(chat) : null);
   }
