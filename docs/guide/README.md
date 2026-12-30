@@ -1,7 +1,7 @@
 # Heartbeat user guide
 
-View contacts and saved dates offline. Only the owner can authorize writes via
-the [connected Sheet helper](save-to-sheet.md). See [import limits](../privacy.md#standing-owner-approval-for-routine-bounded-runs).
+View contacts and saved dates offline. Only the owner starts the
+[connected Sheet helper](save-to-sheet.md) to write tags. See [import limits](../privacy.md#standing-owner-approval-for-routine-bounded-runs).
 No sending or scheduled retrieval. Missing dates mean "unknown", not "no contact".
 
 ![Home with fictional people](../assets/screenshots/home.png)

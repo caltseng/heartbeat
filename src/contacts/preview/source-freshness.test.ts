@@ -216,7 +216,7 @@ test('saved cards and available imports have actionable steps and honest counts 
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
     if (id === 'google-sheets') {
-      assert.match(html, /Only start the connected Sheet helper when the owner asks:[^]*?Other copies cannot write to the Sheet\./);
+      assert.match(html, /Only the owner starts the Sheet helper:[^]*?Other copies cannot write to the Sheet\./);
     }
     if (id === 'text-messages') {
       assert.match(html, /<summary class="ui-disclosure">Use the browser<\/summary>[^]*?<code>--observations<\/code>/);
