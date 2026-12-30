@@ -335,6 +335,53 @@ for (const layout of ['legacy', 'readable']) {
   });
 }
 
+test('stale household drafts and unreviewed moves do not write, even on repeated Save', async t => {
+  const sheet = fakeSheet();
+  const values = sheet.tabs.get(TAB).values, households = sheet.tabs.get(HOUSEHOLDS_TAB).values;
+  households[0].push('notes');
+  households[1].push('A note changed in the Sheet');
+  households.push(['hh-two', 'Fixture Two', ''], ['hh-three', 'Fixture Three', '']);
+  values[2][7] = '';
+  values[3][7] = 'hh-two';
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const save = async (editRequest: Record<string, unknown>, openingContact = 'contact-a') => {
+    const origin = `http://127.0.0.1:${port}`;
+    const { generation } = (await api(port, 'GET', '/v1/households/check', undefined, origin)).body;
+    return (await api(port, 'POST', '/v1/households/commit', { generation, openingContact,
+      creationId: '44444444-4444-4444-8444-444444444444', edit: { kind: 'household-edit', ...editRequest } }, origin)).body;
+  };
+  const draft = { householdId: 'hh-one', name: 'Fixture One', notes: 'Draft note', members: ['contact-a', 'contact-b', 'contact-c'],
+    before: { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] } };
+  const changed = await save(draft);
+  assert.equal(changed.notWritten, true);
+  assert.deepEqual(changed.household, { id: 'hh-one', name: 'Fixture One', notes: 'A note changed in the Sheet', members: ['contact-a'] });
+  assert.deepEqual(await save(draft), changed);
+  const { id, ...before } = changed.household;
+  const reapplied = { ...draft, householdId: id, before };
+  const move = await save(reapplied);
+  assert.equal(move.notWritten, true);
+  assert.deepEqual(move.moves, [{ contactId: 'contact-c', householdId: 'hh-two', householdName: 'Fixture Two' }]);
+  const create = await save({ householdId: null, name: 'New Fixture', notes: '', members: ['contact-b', 'contact-c'] }, 'contact-b');
+  assert.equal(create.notWritten, true);
+  assert.equal(create.household, null, 'a non-opening member must not redirect a create to their household');
+  assert.deepEqual(create.moves, move.moves);
+  values[3][7] = 'hh-three';
+  const movedAgain = await save({ ...reapplied, reviewedMoves: move.moves });
+  assert.equal(movedAgain.notWritten, true);
+  assert.deepEqual(movedAgain.moves, [{ contactId: 'contact-c', householdId: 'hh-three', householdName: 'Fixture Three' }]);
+  assert.equal(sheet.writes.length, 0);
+  [values[1], values[3]] = [values[3], values[1]];
+  [households[1], households[3]] = [households[3], households[1]];
+  const saved = await save({ ...reapplied, reviewedMoves: movedAgain.moves });
+  assert.equal(saved.state, 'saved');
+  assert.match(saved.message, /read back/);
+  const readback = (await api(port, 'GET', '/v1/households?contact=contact-c')).body.households;
+  assert.deepEqual(readback, [{ id: 'hh-one', name: draft.name, notes: draft.notes, members: draft.members }]);
+  assert.deepEqual(households[1], ['hh-three', 'Fixture Three', '']);
+  assert.equal(sheet.writes.length, 1);
+});
+
 test('a household save adds the households tab when the Sheet has none', async t => {
   const sheet = fakeSheet();
   sheet.tabs.delete(HOUSEHOLDS_TAB);

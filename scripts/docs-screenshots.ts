@@ -1508,7 +1508,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     ...narrow.map(shot => shotAt(shot, 390, 844))];
 }
 
-async function captureHelper(output: string, contactRetryOnly = false) {
+async function captureHelper(output: string, focus?: 'contact-retry' | 'household') {
   const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
   const maya = snapshot.contacts.find(contact => contact.id === 'c-maya');
   if (!maya) throw new Error('Missing fictional photo owner');
@@ -1708,7 +1708,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
           address.scrollIntoView({block:'nearest'});`)
       ];
     };
-    if (contactRetryOnly) {
+    if (focus === 'contact-retry') {
       await capture([[1440, 900], [390, 844]].flatMap(contactRetryShots), output);
       return;
     }
@@ -1774,7 +1774,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
         if(!visible(label)||!(${confirmation ? 'visible(frame,contentTop)&&visible(message,contentTop)' :
           'visible(heading,contentTop)&&visible(undo,contentTop)&&(narrow||visible(message))'}))
           throw Error('Reach out evidence is outside the visible viewport');`);
-    await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
+    const shots = [reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
       reachOutShot(width, height),
       shot('link-people.html', 'sheet-merge-review', width, height, `
         const panel=await wait('main .app-merge-panel:not([hidden])');
@@ -2008,9 +2008,9 @@ async function captureHelper(output: string, contactRetryOnly = false) {
           household:{id:'hh-'+firstId,name:'New household',notes:'',members:['c-priya']}
         })):originalFetch.call(window,url,options);
         form.requestSubmit();
-        const current=await wait('.app-household-view strong');
+        const current=await wait('.app-household-current strong');
         if(current.textContent!=='New household'||input.value!=='A newer draft'||
-          form.querySelector('[type=submit]').textContent.trim()!=='Apply draft')
+          $('.app-household-apply').hidden)
           throw Error('The newer draft did not show the saved household for review');
         window.fetch=originalFetch;
         if(!$('#workspace-save-ack').hidden||label.textContent!=='No changes waiting')
@@ -2018,17 +2018,36 @@ async function captureHelper(output: string, contactRetryOnly = false) {
         select('Maya Rivera');(await wait('.app-household-edit')).click();
         input.closest('.app-household-form').scrollIntoView({block:'nearest'});`),
       { ...shot('people.html', 'household-conflict', width, height, `
-        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Priya Natarajan')).click();
+        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Maya Rivera')).click();
         (await wait('.app-household-edit')).click();
         const input=await wait('.app-household-form input[name=name]'),originalFetch=window.fetch;
-        window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
-          state:'conflict',notWritten:true,message:'This person already has a household. Review it before applying your draft.',
-          household:{id:'hh-fixture',name:'Existing household',notes:'Saturday afternoon.',members:['c-priya']}
-        })):originalFetch.call(window,url,options);
-        input.value='Household draft';input.form.requestSubmit();
-        await wait('.app-household-view strong');
-        input.form.scrollIntoView({block:'nearest'});
-        let applied;
+        const note=input.form.elements.notes,originalName=input.value;
+        let commits=0,applied;
+        window.fetch=(url,options)=>{
+          if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
+          const checkingMoves=++commits===2;
+          return Promise.resolve(Response.json({
+            state:'conflict',notWritten:true,message:checkingMoves?'Review the people who would move from another household.':
+              'The Sheet changed since you opened this household.',
+            household:{id:'hh-rivera',name:originalName,notes:'Saturday afternoon.',members:['c-maya','c-priya']},
+            ...(checkingMoves?{moves:[{contactId:'c-tomas',householdId:'hh-other',householdName:'Lindqvist household'}]}:{})
+          }));
+        };
+        const search=input.form.querySelector('.app-household-search');
+        search.value='Tomas';search.dispatchEvent(new Event('input'));
+        (await wait('.app-household-results button')).click();
+        input.value='Household draft';note.value='Friday evening.';input.form.requestSubmit();
+        await wait('.app-household-current strong');
+        input.form.requestSubmit();input.form.requestSubmit();
+        if(commits!==1)throw Error('Ordinary Save sent a stale household draft again');
+        (await wait('.app-household-apply')).click();
+        await wait('.app-household-moves li');
+        input.form.requestSubmit();
+        if(commits!==2||input.value!=='Household draft'||note.value!=='Friday evening.'||
+          ![...input.form.querySelectorAll('.app-household-members .ui-chip')].some(chip=>chip.textContent.includes('Tomas'))||
+          !document.querySelector('.app-household-moves').textContent.includes('Lindqvist household'))
+          throw Error('Ordinary Save did not preserve the separate draft and Sheet review');
+        document.querySelector('.app-household-review').scrollIntoView({block:'start'});
         window.fetch=(url,options)=>{
           if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
           applied=JSON.parse(options.body).edit;
@@ -2036,13 +2055,15 @@ async function captureHelper(output: string, contactRetryOnly = false) {
         };
         window.verifyHouseholdApply=async()=>{
           await wait('.app-household-edit');
-          if(applied?.householdId!=='hh-fixture'||applied.before.name!=='Existing household'||applied.name!=='Household draft')
+          if(applied?.householdId!=='hh-rivera'||applied.before.name!==originalName||applied.before.notes!=='Saturday afternoon.'||
+            !applied.before.members.includes('c-priya')||applied.name!=='Household draft'||applied.notes!=='Friday evening.'||
+            applied.reviewedMoves[0]?.householdId!=='hh-other')
             throw Error('Apply draft did not target the reviewed household');
         };`),
         afterCapture: async (browser: Browser, sessionId: string) => {
           const point = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
-            const button = document.querySelector('.app-household-form [type=submit]');
-            if (button.disabled || button.textContent.trim() !== 'Apply draft') throw Error('Apply draft is not available');
+            const button = document.querySelector('.app-household-apply');
+            if (button.disabled || button.hidden || button.textContent.trim() !== 'Apply draft') throw Error('Apply draft is not available');
             button.scrollIntoView({ block: 'center' });
             const rect = button.getBoundingClientRect();
             return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -2059,7 +2080,9 @@ async function captureHelper(output: string, contactRetryOnly = false) {
           if (result.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(result.exceptionDetails)}`);
         }
       }
-    ])], output);
+    ])];
+    await capture(focus === 'household' ? shots.filter(shot =>
+      shot.clips.some(clip => /^save-recovery-household-(edit|conflict)-/.test(clip.file))) : shots, output);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
@@ -2149,16 +2172,17 @@ export async function main() {
   const quickTag = args[0] === '--quick-tag-polish';
   const contactInfo = args[0] === '--contact-info-polish';
   const contactRetry = args[0] === '--contact-retry-polish';
-  const focused = polish || sourcesReview || quickTag || contactInfo || contactRetry;
+  const household = args[0] === '--household-polish';
+  const focused = polish || sourcesReview || quickTag || contactInfo || contactRetry || household;
   const outputArgs = focused ? args.slice(1) : args;
   if ((focused || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
-    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --workspace-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish | --contact-retry-polish] --output <directory>');
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --workspace-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish | --contact-retry-polish | --household-polish] --output <directory>');
   }
   const defaultOutput = path.join(REPO_ROOT, 'docs', 'assets', 'screenshots');
   const output = path.resolve(outputArgs[1] ?? defaultOutput);
   const includeReview = !polish && !!outputArgs.length && path.relative(defaultOutput, output) !== '';
   fs.mkdirSync(output, { recursive: true });
-  if (contactRetry) return captureHelper(output, true);
+  if (contactRetry || household) return captureHelper(output, household ? 'household' : 'contact-retry');
   const captureReview = () => withFictionalPreview(preview => capture(sourcesReviewShots(preview), output), true);
   if (sourcesReview) return captureReview();
   if (quickTag) {

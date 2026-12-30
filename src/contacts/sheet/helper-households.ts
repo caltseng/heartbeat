@@ -11,10 +11,12 @@ export const HOUSEHOLDS_RANGE = `'${HOUSEHOLDS_TAB}'!A1:Z1001`;
 const MAX_NAME = 120, MAX_NOTES = 2000, MAX_MEMBERS = 50, HOUSEHOLD_ROWS = 1001, HOUSEHOLD_COLUMNS_MAX = 26;
 
 interface Household { id: string; name: string; notes: string; members: string[] }
+interface HouseholdMove { contactId: string; householdId: string; householdName: string }
 export interface HouseholdEdit {
   householdId: string | null; name: string; notes: string; members: string[];
   // What the panel showed; a different fresh read is a conflict, never overwritten.
   before: { name: string; notes: string; members: string[] } | null;
+  reviewedMoves?: HouseholdMove[];
 }
 export interface HouseholdTable { sheetId: number | null; values: unknown[][] }
 
@@ -34,7 +36,7 @@ const contactIds = (value: unknown) => {
 export function householdEdit(value: unknown): HouseholdEdit {
   requireValue(!!value && typeof value === 'object' && !Array.isArray(value), 'Expected a household edit.', 'invalid_household');
   const v = value as Record<string, unknown>;
-  requireValue(Object.keys(v).every(key => ['kind', 'householdId', 'name', 'notes', 'members', 'before'].includes(key)) &&
+  requireValue(Object.keys(v).every(key => ['kind', 'householdId', 'name', 'notes', 'members', 'before', 'reviewedMoves'].includes(key)) &&
     v.kind === 'household-edit', 'Expected a household edit.', 'invalid_household');
   requireValue(v.householdId === null || typeof v.householdId === 'string' && v.householdId.length > 0 &&
     v.householdId.length <= 200 && !controls.test(v.householdId), 'Invalid household ID.', 'invalid_household');
@@ -48,8 +50,20 @@ export function householdEdit(value: unknown): HouseholdEdit {
     before = { name: plainText(b.name, MAX_NAME, false, 'Household name'), notes: plainText(b.notes, MAX_NOTES, true, 'Notes'),
       members: contactIds(b.members) };
   } else requireValue(v.before === undefined || v.before === null, 'A new household has nothing to change from.', 'invalid_household');
+  const members = contactIds(v.members);
+  let reviewedMoves: HouseholdMove[] | undefined;
+  if (v.reviewedMoves !== undefined) {
+    const moves = v.reviewedMoves;
+    requireValue(Array.isArray(moves) && moves.length <= MAX_MEMBERS && moves.every(move =>
+      move && typeof move === 'object' && Object.keys(move).length === 3 && members.includes(move.contactId) &&
+      typeof move.householdId === 'string' && move.householdId.length > 0 && move.householdId.length <= 200 &&
+      typeof move.householdName === 'string' && move.householdName.length <= 50_000) &&
+      new Set(moves.map(move => move.contactId)).size === moves.length,
+    'Review the current households before moving their members.', 'invalid_household');
+    reviewedMoves = moves;
+  }
   return { householdId: v.householdId as string | null, name, notes: plainText(v.notes ?? '', MAX_NOTES, true, 'Notes'),
-    members: contactIds(v.members), before };
+    members, before, ...(reviewedMoves ? { reviewedMoves } : {}) };
 }
 
 const cellText = (value: unknown) => typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
@@ -122,7 +136,7 @@ export const plainHousehold = (household: Household): Household =>
   ({ id: household.id, name: household.name, notes: household.notes, members: household.members });
 
 type HouseholdPlan =
-  | { kind: 'conflict'; message: string; current: Household | null }
+  | { kind: 'conflict'; message: string; current: Household | null; moves?: HouseholdMove[] }
   | { kind: 'unchanged'; household: Household }
   | { kind: 'write'; householdId: string; addSheet: { sheetId: number; title: string } | null; cells: SavedCell[];
     desired: Household; aliasTargets: ReadonlyMap<string, string> };
@@ -166,9 +180,10 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   if (!edit.householdId && openingContact !== undefined) {
     const row = rows.get(openingContact);
     if (row === undefined) return { kind: 'conflict', message: 'This person is no longer in the Sheet.', current: null };
-    const existingId = membership(contacts[row]) || inherited.get(openingContact)?.values().next().value;
-    if (existingId) {
-      const existing = households.get(existingId);
+    const direct = membership(contacts[row]);
+    const existingIds = new Set([...(direct ? [direct] : []), ...(inherited.get(openingContact) ?? [])]);
+    if (existingIds.size) {
+      const existing = existingIds.size === 1 ? households.get([...existingIds][0]) : undefined;
       return { kind: 'conflict', message: 'This person already has a household. Review it before applying your draft.',
         current: existing ? plainHousehold(existing) : null };
     }
@@ -176,6 +191,20 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   requireValue(!readable || ![...households.values()].some(household => household.id !== householdId && household.name === edit.name),
     'Use a distinct household name on the readable Sheet.', 'invalid_household');
   if (current && sameHousehold(current, desired)) return { kind: 'unchanged', household: desired };
+  const moves: HouseholdMove[] = [];
+  for (const contactId of edit.members) {
+    if (current?.members.includes(contactId)) continue;
+    const sourceId = membership(contacts[rows.get(contactId)!]), source = households.get(sourceId);
+    if (inherited.has(contactId) || (sourceId && !source)) {
+      return { kind: 'conflict', message: 'A chosen person has a household link that cannot be moved here. Remove them from the draft or check their link in the Sheet.',
+        current: current && plainHousehold(current) };
+    }
+    if (source) moves.push({ contactId, householdId: source.id, householdName: source.name });
+  }
+  if (moves.some(move => !edit.reviewedMoves?.some(reviewed => reviewed.contactId === move.contactId &&
+    reviewed.householdId === move.householdId && reviewed.householdName === move.householdName))) {
+    return { kind: 'conflict', message: 'Review the people who would move from another household.', current: current && plainHousehold(current), moves };
+  }
   const cells: SavedCell[] = [];
   const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string | null, headerName: string,
     key: SavedCell['key']) => cells.push({ tab, row, column, header: headerName, prior: prior ?? '', written: value, key });

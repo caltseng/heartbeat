@@ -354,6 +354,9 @@ and Household (review); saves add the households tab when needed.
 Guarded and direct creation send `creationId`, `openingContact`, and `edit`.
 An identical manual retry confirms the existing household without another write.
 Changed drafts or an already-housed opening contact require conflict review.
+On conflict, the editor keeps the draft, shows current Sheet details and incoming
+moves, and requires **Apply draft** instead of **Save**. Changed details require
+fresh review.
 Checking never resends a save.
 Adding `christian_status` needs browser approval for the fresh grid and batch.
 Preflight shares a parsed tag table across card checks and splits; later batches
