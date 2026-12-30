@@ -861,6 +861,10 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       overlapping++;
       // Capture time and window membership can differ without the message data changing.
       const comparable = (value: Observation) => ({ ...value, requestedWindowMembership: null as string | null,
+        possibleInstantRange: value.possibleInstantRange && {
+          startInclusive: Date.parse(value.possibleInstantRange.startInclusive),
+          endExclusive: Date.parse(value.possibleInstantRange.endExclusive)
+        },
         uiLabels: value.uiLabels ? { ...value.uiLabels, observedAt: null as string | null } : undefined });
       if (!isDeepStrictEqual(comparable(existing), comparable(merged))) {
         conflicts++;

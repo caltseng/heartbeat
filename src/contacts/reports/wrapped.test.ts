@@ -182,8 +182,14 @@ test('contacts:wrapped counts an equivalent repeated message once when either ca
           { start: '2026-03-01T00:00:00Z', end: '2026-04-01T00:00:00Z' },
           { start: '2026-02-01T00:00:00Z', end: '2026-03-05T00:00:00Z' }
         ];
-        captures.forEach((period, index) => fs.writeFileSync(f.files[index],
-          JSON.stringify(batch('2026-05-01T00:00:00Z', period, threads, rows))));
+        captures.forEach((period, index) => {
+          const capture = batch('2026-05-01T00:00:00Z', period, threads, rows);
+          if (index === 1) {
+            const range = capture.observedUiMetadata.messages[0].possibleInstantRange;
+            range.startInclusive = new Date(range.startInclusive).toISOString();
+          }
+          fs.writeFileSync(f.files[index], JSON.stringify(capture));
+        });
         return ['--as-of', '2026-05-01T00:00:00Z', ...order.flatMap(index => ['--observations', f.files[index]])];
       });
       const { records, uniqueDirect, overlappingBatches, conflictingBatches } = report.coverage.messages;
