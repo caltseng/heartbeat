@@ -249,18 +249,15 @@ name keep people apart; so do rows sharing only an alias, unless the person
 matches one row by exact email or phone and the other row's saved email or
 phone conflicts with it.
 
-To link a social account, add the username as a `Name` entry in that contact's
-**Name details**, for example `{"Name":"@fixture.peer_19"}`. Use one handle per
-entry. The `@` and letter case do not matter; punctuation does. This matches
-only a saved Instagram, Messenger, or GroupMe account username or handle, never
-a display name, part of a name, or an account ID. A handle can add an unlinked
-account but cannot move or remove an existing contact link. Accounts without a reviewable
-identity or usable activity, and accounts with conflicting saved handles, stay
-unlinked. The link appears under
-**Joined automatically**, where **Not the same** reverses that match without
-removing a separate exact-name match for the same contact. If two rows claim
-the same handle, neither claim applies; **Review links → Merge rows** shows
-the conflict. Remove the handle from the wrong row if the rows are different people.
+To link a social account, add one handle per **Name details** entry, for example
+`{"Name":"@fixture.peer_19"}`. Ignore `@` and case, not punctuation. Only saved
+Instagram, Messenger or GroupMe usernames or handles qualify, not display names,
+partial names or IDs. A handle can add an unlinked account but cannot move or
+remove existing links. Accounts lacking reviewable identity or usable activity,
+or with conflicting handles, stay unlinked. Under **Joined automatically**,
+**Not the same** reverses the handle match without removing a separate exact-name
+match. If two rows claim one handle, neither applies and **Review links → Merge
+rows** shows the conflict. For different people, remove the incorrect handle.
 
 Instagram shows an account without a display name by its username. A username
 takes the one display name saved for the same account: by account ID in another
@@ -295,11 +292,10 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 ```
 
 Rules and confirmations preserve exact links and shared groups. Conflicts,
-owner names, chaining and separations block links. Review links also excludes
-phone numbers explicitly captured as the owner's, using the same phone key as
-Connections: US national and `+1` formats match, but invalid numbers do not.
-This exclusion does not add evidence for matching other people. **Unlink** queues removal;
-**Undo unlink** cancels before rebuilding.
+owner names, chaining and separations block links. Like Connections, Review
+links excludes explicitly captured owner phones across US national and `+1`
+formats; invalid numbers do not match. This does not extend inferred matching.
+**Unlink** queues removal; **Undo unlink** cancels before rebuilding.
 
 ## Businesses
 
