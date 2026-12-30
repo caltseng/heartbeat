@@ -903,8 +903,15 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { state: 'saved', message: 'Saved to Sheet and read back.', household: shown(saved) };
   }
 
+  function requireContactTarget(body: unknown) {
+    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
+    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
+      'The helper is connected to a different Sheet.', 'wrong_target');
+  }
+
   // Adds an email or phone number to one person; returns the read-back lists and the save to undo.
   async function addContactMethod(body: unknown) {
+    requireContactTarget(body);
     const add = contactMethodAdd(body);
     const { values, sheetId } = await read(checkedGridId);
     const plan = planContactMethodAdd(add, values, config.range.rows);
@@ -912,7 +919,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', contact: plan.current };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
-    const after = currentMethods(selected, add.contactId);
+    const after = currentMethods(selected, add.contactId, plan.row);
     if (!after) return { state: 'conflict', message: declined ??
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
     if (!applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
@@ -925,9 +932,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   async function createContact(body: unknown) {
-    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
-    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
-      'The helper is connected to a different Sheet.', 'wrong_target');
+    requireContactTarget(body);
     const live = await read(checkedGridId, true);
     const plan = planCreateContact(body, live.values, exactGrid(live).entered, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message };

@@ -88,7 +88,8 @@ Hints never assign tags/faith. Cards show portraits, group chats,
 related tags and Sheet status.
 
 **Contact info** (Quick tag, side panel): Sheet emails/phones, postal under
-**Address**; helper **Add**, undoable.
+**Address**. Helper **Add** only saves to the Sheet and tab shown on the page,
+and only when one row matches the contact ID. A confirmed save is undoable.
 
 ## Saved People identity source and per-build review
 
