@@ -19,6 +19,10 @@ must already select that workbook and title. Pin the config actually used by
 the helper and the refresh. Give the helper a bounded `A1` range that covers
 the new headers plus two spare columns and leaves space for new rows.
 
+When Tag saves a Christian status on the readable tab, it applies checkbox
+validation only to the cells it writes as true or false. Other contacts'
+blank statuses and spare rows stay blank.
+
 Use the same saved `snapshotFile` in the helper and as `--sheet` in the
 refresh's `recipe.args` for the switch. If refresh normally uses
 `sources.sheetRequest`, prepare a saved-input refresh config without that

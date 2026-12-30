@@ -238,19 +238,26 @@ const plannedWidth = (plan: ReturnType<typeof planFriendshipTags>) =>
   Math.max(plan.columnIndex ?? -1, plan.christianStatus?.columnIndex ?? -1) + 1;
 
 // Only header cells of the two triage columns and their planned cells may ever be written.
-function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number, gridWidth: number, gridHeight: number) {
+function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number, gridWidth: number) {
   const prefix = `'${config.selectedTab.replace(/'/g, "''")}'!`;
   const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`];
   const width = plannedWidth(plan);
   if (width > gridWidth)
     args.push(`--requests=${JSON.stringify({ appendDimension: { sheetId, dimension: 'COLUMNS', length: width - gridWidth } })}`);
-  const add = (range: string, value: unknown, columnIndex: number, header: boolean) => {
+  const add = (range: string, value: unknown, columnIndex: number, header: boolean, checkbox = false) => {
     const match = range.startsWith(prefix) ? /^([A-Z]+)([1-9]\d*)$/.exec(range.slice(prefix.length)) : null;
     requireValue(match !== null && match[1] === columnName(columnIndex) && (match[2] === '1') === header &&
       Number(match[2]) <= config.range.rows && columnIndex < config.range.columns &&
       (typeof value === 'string' || typeof value === 'boolean'),
       'A planned write left the triage columns.', 'unsafe_write');
     const start = { sheetId, rowIndex: Number(match[2]) - 1, columnIndex };
+    // As in readable migration, keep checkbox ranges bounded: validation can fill blanks with FALSE.
+    if (checkbox && typeof value === 'boolean')
+      args.push(`--requests=${JSON.stringify({ setDataValidation: {
+        range: { sheetId, startRowIndex: start.rowIndex, endRowIndex: start.rowIndex + 1,
+          startColumnIndex: columnIndex, endColumnIndex: columnIndex + 1 },
+        rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
+      } })}`);
     const userEnteredValue = typeof value === 'boolean' ? { boolValue: value } : { stringValue: value };
     args.push(`--requests=${JSON.stringify({ updateCells: { start, fields: 'userEnteredValue',
       rows: [{ values: [value === '' ? {} : { userEnteredValue }] }] } })}`);
@@ -261,16 +268,9 @@ function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConf
   }
   const status = plan.christianStatus;
   if (status) {
-    if (status.header.expected === '') {
-      add(status.header.range, status.header.value, status.columnIndex, true);
-      if (readableSheet(plan.headerRow.expected))
-        args.push(`--requests=${JSON.stringify({ setDataValidation: {
-          range: { sheetId, startRowIndex: 1, endRowIndex: gridHeight,
-            startColumnIndex: status.columnIndex, endColumnIndex: status.columnIndex + 1 },
-          rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
-        } })}`);
-    }
-    for (const update of status.updates) add(update.range, update.value, status.columnIndex, false);
+    if (status.header.expected === '') add(status.header.range, status.header.value, status.columnIndex, true);
+    const checkbox = readableSheet(plan.headerRow.expected);
+    for (const update of status.updates) add(update.range, update.value, status.columnIndex, false, checkbox);
   }
   return args;
 }
@@ -569,7 +569,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     let plan = planner.plan(draft(plannable));
     if (plannedWidth(plan) > config.range.columns)
       return notWritten('Widen the configured Sheet range to make room for the new column, then restart the helper. Nothing was written.');
-    let args = writeArgs(plan, config, sheetId, width, height);
+    let args = writeArgs(plan, config, sheetId, width);
     // Include Windows argv quoting overhead; leave room below the OS command line limit.
     const fits = (argv: string[]) => [executable, ...argv].reduce((length, arg) =>
       length + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').length + 3, 0) < COMMAND_LINE_LIMIT;
@@ -578,7 +578,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', notWritten: true, message: 'Queued for the next Sheet batch.' });
       }
       plan = planner.plan(draft(plannable));
-      args = writeArgs(plan, config, sheetId, width, height);
+      args = writeArgs(plan, config, sheetId, width);
     }
     if (!fits(args))
       return notWritten('This draft exceeds the Sheet helper command limit; shorten its tags before retrying.');

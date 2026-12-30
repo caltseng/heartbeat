@@ -90,6 +90,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     assert.deepEqual(args.slice(0, 3), ['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`]);
     if (options.failLaunch) throw new CollectionError('gwscli_not_launched', 'synthetic launch failure');
     let append = 0;
+    const checkboxRanges: { startRowIndex: number; endRowIndex: number; startColumnIndex: number }[] = [];
     const updates = args.slice(3).flatMap(arg => {
       assert.ok(arg.startsWith('--requests='));
       const operation = JSON.parse(arg.slice('--requests='.length));
@@ -99,7 +100,13 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
         append = operation.appendDimension.length;
         return [];
       }
-      if (operation.setDataValidation) return [];
+      if (operation.setDataValidation) {
+        const { range, rule } = operation.setDataValidation;
+        assert.equal(range.sheetId, SHEET_GRID_ID);
+        assert.equal(rule.condition.type, 'BOOLEAN');
+        checkboxRanges.push(range);
+        return [];
+      }
       const { updateCells: { start: { sheetId, columnIndex: column, rowIndex: row }, rows: data, fields } } =
         operation;
       assert.equal(sheetId, SHEET_GRID_ID);
@@ -116,9 +123,18 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     if (options.failWrite || choice === 'closed' || choice === 'deny') throw new CollectionError('gwscli_failed', 'synthetic write failure');
     gridWidth += append;
     for (const { column, row, value } of updates) {
-      while (values[row].length <= column) values[row].push(null);
-      values[row][column] = value;
-      while (values[row].at(-1) === null) values[row].pop();
+      const target = values[row] ??= [];
+      while (target.length <= column) target.push(null);
+      target[column] = value;
+      while (target.at(-1) === null) target.pop();
+    }
+    // Like the readable migration simulator, checkbox validation fills empty cells with FALSE.
+    for (const { startRowIndex, endRowIndex, startColumnIndex } of checkboxRanges) {
+      for (let row = startRowIndex; row < endRowIndex; row++) {
+        const target = values[row] ??= [];
+        while (target.length < startColumnIndex) target.push(null);
+        if (target[startColumnIndex] == null || target[startColumnIndex] === '') target[startColumnIndex] = false;
+      }
     }
     options.afterWrite?.(values);
   };
@@ -241,7 +257,7 @@ test('a readable tag and faith save preserves the prior unknown status for Undo'
   assert.equal(writes.length, 1);
 });
 
-test('adding a status column to a readable tab installs its checkbox rule in the same write', async t => {
+test('the first readable status save leaves untouched statuses and the next contact row blank', async t => {
   const legacy = rows().map(row => row.slice(0, STATUS));
   const values = readableContactRows(legacy, new Map()), index = values[0].length;
   const { helper, calls } = fakeSheet({ initialValues: values, columns: index + 2, gridWidth: index + 2 });
@@ -253,14 +269,29 @@ test('adding a status column to a readable tab installs its checkbox rule in the
   const offer = await post();
   assert.ok(offer.columnApproval);
   const result = await post(offer.columnApproval);
+  assert.deepEqual(values.map(row => row[index]), ['christian_status', true, undefined],
+    'the first save must not materialize FALSE in untouched contacts or spare rows');
   assert.equal(result.state, 'saved', result.message);
   const batches = calls.filter(args => args[1] === 'update_spreadsheet' && args[2]?.startsWith('--spreadsheetId='));
   assert.equal(batches.length, 1);
   assert.ok(batches[0].includes(`--requests=${JSON.stringify({ setDataValidation: {
-    range: { sheetId: SHEET_GRID_ID, startRowIndex: 1, endRowIndex: 20, startColumnIndex: index, endColumnIndex: index + 1 },
+    range: { sheetId: SHEET_GRID_ID, startRowIndex: 1, endRowIndex: 2, startColumnIndex: index, endColumnIndex: index + 1 },
     rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
   } })}`));
-  assert.deepEqual(values.map(row => row[index]), ['christian_status', true, undefined]);
+  const [unmarked] = await helper.sync(body([{ contactId: ada.contactId, before: ada.after, after: ada.after,
+    christianStatus: { before: true, after: false } }]));
+  assert.equal(unmarked.state, 'saved', unmarked.message);
+  assert.equal(values[1][index], false);
+
+  const requestId = '12345678-9abc-4def-8123-456789abcdef';
+  const created = JSON.parse((await request(port, { method: 'POST', path: '/v1/contacts/create',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      kind: 'contact-create', requestId, spreadsheetId: ID, selectedTab: TAB,
+      name: 'Casey Fixture', email: 'casey@example.test', tag: 'Work'
+    }) })).body);
+  assert.equal(created.state, 'saved', created.message);
+  assert.equal(values[3][values[0].indexOf('Contact ID')], `heartbeat-${requestId}`);
+  assert.deepEqual(values.map(row => row[index]), ['christian_status', false, undefined, null]);
 });
 
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
