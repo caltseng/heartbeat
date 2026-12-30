@@ -883,11 +883,21 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       matchesMerge(live, cells, merge, 'after', cell => cell.written))) };
   }
 
-  async function editHousehold(body: unknown, form?: { id: string; openingContact: string }) {
+  function householdForm({ creationId, openingContact }: { creationId?: unknown; openingContact?: unknown }) {
+    requireValue(typeof creationId === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(creationId),
+      'The household form could not be identified. Reopen it before saving.', 'invalid_household');
+    requireValue(typeof openingContact === 'string' && openingContact.length > 0 && openingContact.length <= 200 &&
+      openingContact.trim() === openingContact, 'Reopen the household from this person before saving.', 'invalid_household');
+    return { id: creationId, openingContact };
+  }
+
+  async function editHousehold(body: unknown, form?: ReturnType<typeof householdForm>) {
     const edit = householdEdit(body);
+    const newId = edit.householdId ?? (form && `hh-${form.id}`);
+    requireValue(newId, 'The household form could not be identified. Reopen it before saving.', 'invalid_household');
     const { values, sheetId } = await read(checkedGridId);
     const table = readHouseholdTable();
-    const plan = planHousehold(edit, values, table, { newId: `hh-${form?.id ?? crypto.randomBytes(6).toString('base64url')}`,
+    const plan = planHousehold(edit, values, table, { newId,
       newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows, openingContact: form?.openingContact });
     if (plan.kind === 'conflict')
       return { state: 'conflict', notWritten: true, message: plan.message, household: plan.current && shown(plan.current) };
@@ -1209,7 +1219,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         requireValue(approval === undefined || /^[\w-]{43}$/.test(approval), 'Invalid column approval.', 'invalid_changes');
         return { results: await sync(body, approval) };
       },
-      '/v1/households': editHousehold,
+      '/v1/households': body => {
+        const request = body as { creationId?: unknown; openingContact?: unknown; edit?: unknown } | null;
+        return request && Object.hasOwn(request, 'edit') ?
+          editHousehold(request.edit, householdForm(request)) : editHousehold(body);
+      },
       '/v1/contact-methods': addContactMethod,
       '/v1/contacts/create': createContact,
       '/v1/households/check': async body => {
@@ -1225,13 +1239,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         const request = body as { generation?: unknown; creationId?: unknown; openingContact?: unknown; edit?: unknown } | null;
         if (request?.generation !== householdGeneration) return { state: 'conflict', notWritten: true,
           message: 'The helper restarted or another household action came first. This edit was not sent.' };
-        const { creationId, openingContact } = request;
-        requireValue(typeof creationId === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(creationId),
-          'The household form could not be identified. Reopen it before saving.', 'invalid_household');
-        requireValue(typeof openingContact === 'string' && openingContact.length > 0 && openingContact.length <= 200 &&
-          openingContact.trim() === openingContact, 'Reopen the household from this person before saving.', 'invalid_household');
+        const form = householdForm(request);
         householdGeneration = crypto.randomUUID();
-        return editHousehold(request.edit, { id: creationId, openingContact });
+        return editHousehold(request.edit, form);
       },
       '/v1/saves/undo': undo,
       '/v1/sheet-merges/review': body => merge(body, false),

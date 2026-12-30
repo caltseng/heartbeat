@@ -352,6 +352,12 @@ choice; writes requiring a prompt fail visibly. Recent saves (`GET /v1/saves`)
 can undo unchanged cells (`POST /v1/saves/undo`). Household edits
 (`GET|POST /v1/households`) write and verify names, notes, members, and
 Household (review), adding the households tab if needed.
+Both the guarded commit and direct household creation routes require the same
+`creationId`, `openingContact`, and `edit`. Retrying a submitted form keeps
+its ID: a fresh Sheet read can confirm a matching creation without writing
+again. If the draft differs from the saved row or another form has already
+created a household for the opening contact, review the conflict before
+applying the draft. Checking the Sheet never resends a save.
 Adding `christian_status` requires browser approval for the fresh grid and
 batch. Card checks and command splits share one parsed tag table per preflight;
 later batches and readback use fresh reads. Writes log prior values to
