@@ -161,6 +161,7 @@ test('Wrapped counts eligible Gmail messages by provider ID, not headers or thre
     first, { ...first, providerMessageId: 'message-2' },
     { ...first, timestamp: '2026-02-05T12:00:00Z' },
     shared, { ...shared, direction: 'unknown' as const },
+    { ...legacy, to: ['owner@example.invalid'], timestamp: '2026-05-05T12:00:00Z' },
     { ...legacy, to: ['bo@example.invalid'], direction: 'unknown' as const },
     { ...legacy, to: ['bo@example.invalid'], from: null },
     { ...legacy, timestamp: null },
@@ -169,7 +170,7 @@ test('Wrapped counts eligible Gmail messages by provider ID, not headers or thre
   const graph = contactSnapshotGraph({ ...input, exactIdentitiesOnly: true });
   const report = wrappedReport(input, graph, { asOf: '2026-06-01T00:00:00Z', timeZone: 'UTC' });
   assert.deepEqual(report.window.observedMonths, ['2026-03']);
-  assert.deepEqual(report.coverage.gmail, { rows: 11, ineligible: 5, inWindow: 4, outsideWindow: 1, direct: 2, shared: 1, unlinked: 1, duplicates: 1 });
+  assert.deepEqual(report.coverage.gmail, { rows: 12, ineligible: 5, inWindow: 5, outsideWindow: 1, direct: 2, shared: 2, unlinked: 1, duplicates: 1 });
   assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
 });
 

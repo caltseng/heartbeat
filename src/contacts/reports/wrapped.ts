@@ -148,8 +148,8 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
       if (!inWindow(date)) { gmail.outsideWindow++; continue; }
       gmail.inWindow++;
       const others = gmailNonOwnerAddresses(row, owner);
-      const chat = others.length === 1 ? directChat(graph.gmailDirect?.chats.get(others[0]), 'gmail') : undefined;
-      if (others.length > 1) { gmail.shared++; continue; }
+      if (others.length !== 1) { gmail.shared++; continue; }
+      const chat = directChat(graph.gmailDirect?.chats.get(others[0]), 'gmail');
       if (!chat || !savedName(nodes.get(chat.members[0]))) { gmail.unlinked++; continue; }
       gmail.direct++;
       const month = date.slice(0, 7), nodeId = chat.members[0];
