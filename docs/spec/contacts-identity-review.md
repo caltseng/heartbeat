@@ -348,12 +348,13 @@ get 403. Allowed API origins (`null` or exact `allowedOrigins`) need the key.
 
 `gwscli` runs hidden with input closed, relying on the saved
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
-choice; a write that would prompt fails visibly. Pages it serves gain Recent
-saves (`GET /v1/saves`; `POST /v1/saves/undo` restores cells still as written)
-and household editing (`GET|POST /v1/households`: name, notes and members on
-the households tab, added if missing, and Household (review), then read back).
-If `christian_status` is missing, adding it needs separate browser approval
-for the fresh grid and batch. Writes log prior values to
+choice; writes requiring a prompt fail visibly. Recent saves (`GET /v1/saves`)
+can undo unchanged cells (`POST /v1/saves/undo`). Household edits
+(`GET|POST /v1/households`) write and verify names, notes, members, and
+Household (review), adding the households tab if needed.
+Adding `christian_status` requires browser approval for the fresh grid and
+batch. Card checks and command splits share one parsed tag table per preflight;
+later batches and readback use fresh reads. Writes log prior values to
 `triage-sync-receipts.jsonl`.
 
 Drafts exclude businesses. Dashboard saves through the helper are the normal
