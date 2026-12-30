@@ -165,7 +165,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   addressNames?: Map<string, string>;
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
   textThreadChats?: Map<string, string>;
-  gmailDirect?: { owner: Set<string>; correspondents: Set<string>; chats: Map<string, string>; keyOf: (address: string) => string };
+  gmailDirect?: { owner: Set<string>; correspondents: Set<string>; chats: Map<string, string>; mailboxConflicts: ReadonlySet<string> };
   messagesRoster?: ReadonlyMap<string, { nodeId: string; chatId: string }>;
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;

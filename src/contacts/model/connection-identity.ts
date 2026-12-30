@@ -274,11 +274,10 @@ function initials(label: string): string {
 const gmailMailbox = (address: string) =>
   /@(?:gmail|googlemail)\.com$/i.test(address) ? mailboxKey(address) ?? address : address;
 
-function gmailMailboxKey(contacts?: readonly SavedContact[] | null) {
-  if (!contacts?.length) return gmailMailbox;
+function gmailMailboxConflicts(contacts?: readonly SavedContact[] | null) {
   // Do not collapse distinct provider records even when they list the same mailbox.
   const seen = new Set<string>(), conflicted = new Set<string>();
-  for (const contact of contacts) {
+  for (const contact of contacts ?? []) {
     if (contact.idKind !== 'provider') continue;
     const keys = new Set(contact.addresses.filter(address => address.type === 'email').map(address => gmailMailbox(address.value)));
     for (const key of keys) {
@@ -286,6 +285,11 @@ function gmailMailboxKey(contacts?: readonly SavedContact[] | null) {
       seen.add(key);
     }
   }
+  return conflicted;
+}
+
+function gmailMailboxKey(conflicted?: ReadonlySet<string>) {
+  if (!conflicted?.size) return gmailMailbox;
   return (address: string) => {
     const key = gmailMailbox(address);
     return conflicted.has(key) ? address : key;
@@ -372,4 +376,4 @@ export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddre
   reviewAccountKey,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople, gmailDirectLookup,
-  gmailParticipants, gmailMailboxKey };
+  gmailParticipants, gmailMailboxKey, gmailMailboxConflicts };
