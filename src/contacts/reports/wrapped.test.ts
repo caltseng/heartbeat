@@ -10,7 +10,7 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
 type Thread = { id: string; kind: string; idKind?: string; phones?: string[] };
-type Row = [thread: string, message: string, date: string];
+type Row = [thread: string, message: string, date: string, yearIndependentlyVerified?: boolean];
 function batch(retrievedAt: string, period: { start: string; end: string }, threads: Thread[], rows: Row[],
   completeness: 'partial' | 'complete' = 'partial') {
   const start = Date.parse(period.start), end = Date.parse(period.end);
@@ -33,10 +33,11 @@ function batch(retrievedAt: string, period: { start: string; end: string }, thre
               [{ threadId: thread.id, identityId: 'owner' }, { threadId: thread.id, identityId: `${thread.id}-peer` }]),
             events: [] as unknown[] }] } }] },
     observedUiMetadata: { account: 'fixture-messages', dateEvidence: [] as unknown[],
-      messages: rows.map(([threadUiId, messageUiId, date]) => {
+      messages: rows.map(([threadUiId, messageUiId, date, yearIndependentlyVerified = false]) => {
         const from = Date.parse(`${date}T00:00:00Z`), to = from + 86400000;
         return { messageUiId, threadUiId, coreUiIdMatches: true, isOutgoing: true, isRcs: null as boolean | null, inferredLocalDate: date,
-          dateBasis: 'Fixture divider', temporalPrecision: 'day', yearIndependentlyVerified: false,
+          dateBasis: yearIndependentlyVerified ? 'Fixture divider with explicit year' : 'Fixture divider',
+          temporalPrecision: 'day', yearIndependentlyVerified,
           possibleInstantRange: { startInclusive: `${date}T00:00:00Z`, endExclusive: new Date(to).toISOString() },
           requestedWindowMembership: to <= start || from >= end ? 'inferred-outside' :
             from >= start && to <= end ? 'inferred-inside' : 'inferred-overlaps-boundary' };
@@ -145,6 +146,30 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
   assert.doesNotMatch(highlights(markdown), /Heartbeat Wrapped|new friend|reconnect|strength|score:|%|milestone|trend|gap in/i);
   assert.match(markdown, /1 unplaceable/);
   assert.doesNotMatch(markdown, /\b1 (records|people|months)\b/);
+});
+
+test('contacts:wrapped keeps inferred-date eligibility tied to the original batch', async t => {
+  for (const [window, end] of [['disjoint', '2026-02-01'], ['overlapping', '2026-03-05']]) {
+    for (const order of [[0, 1], [1, 0]]) {
+      await t.test(`${window} windows, input order ${order.join(',')}`, async t => {
+        const { report } = await wrapped(t, f => {
+          const threads = [{ id: 'ada', kind: 'direct', phones: [ADA] }];
+          const january = batch('2026-03-10T00:00:00Z', { start: '2026-01-01T00:00:00Z', end: `${end}T00:00:00Z` },
+            threads, [['ada', 'january', '2026-01-10']]);
+          const march = batch('2026-05-01T00:00:00Z', { start: '2026-03-01T12:00:00Z', end: '2026-04-01T00:00:00Z' },
+            threads, [['ada', 'outside', '2026-02-20'], ['ada', 'boundary', '2026-03-01'],
+              ['ada', 'inside', '2026-03-12'], ['ada', 'verified', '2026-04-03', true]]);
+          [january, march].forEach((value, index) => fs.writeFileSync(f.files[index], JSON.stringify(value)));
+          return ['--as-of', '2026-05-01T00:00:00Z', ...order.flatMap(index => ['--observations', f.files[index]])];
+        });
+        const { records, placed, unplaceable, uniqueDirect } = report.coverage.messages;
+        assert.deepEqual({ records, placed, unplaceable, uniqueDirect }, { records: 5, placed: 3, unplaceable: 2, uniqueDirect: 3 });
+        assert.deepEqual(report.window.observedMonths, ['2026-01', '2026-03', '2026-04']);
+        assert.deepEqual(card(report, 'messages-direct').items.map(item => [item.count, item.evidence.months]),
+          [[3, ['2026-01', '2026-03', '2026-04']]]);
+      });
+    }
+  }
 });
 
 test('contacts:wrapped does not rank header-only Gmail joined by a chart name', async t => {

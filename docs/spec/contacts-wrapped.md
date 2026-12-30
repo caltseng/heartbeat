@@ -15,6 +15,10 @@ coverage end (Messages, then Gmail), or the saved Messages as-of date.
 Coverage lists requested and observed months, retrieval times, completeness,
 record exclusions and identity-only counts.
 
+Each inferred Messages date is evaluated against its original capture window;
+combining batches does not make an otherwise unsupported date eligible.
+Independently verified dates can still count within the requested report window.
+
 Cards rank dated, deduplicated direct observations linked to saved people:
 Messages and Gmail separately, busiest months by distinct people, repeat
 connections, and current Sheet circles. Never sum overlapping lineages.

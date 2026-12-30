@@ -757,10 +757,8 @@ function combineSourceGroups(groups: SavedObservations[][]): MergedObservations 
       completeness: parts.some(part => !part.coverage || part.coverage.completeness === 'unknown') ? 'unknown' : 'partial',
       basis: `Separate Messages sources: ${sourceGroups.map(group =>
         `source-${group.sourceGroup}: ${group.coverage?.basis ?? 'Scope unknown'}`).join('; ')}` },
-    messages: parts.flatMap((part, index) => part.messages.map(row => {
-      const moved = { ...row, threadUiId: relabel(row.threadUiId, index) };
-      return { ...moved, requestedWindowMembership: windowMembership(moved, period) };
-    })),
+    messages: parts.flatMap((part, index) =>
+      part.messages.map(row => ({ ...row, threadUiId: relabel(row.threadUiId, index) }))),
     gaps, ...(groupThreads.length || parts.some(part => part.groupThreads) ? { groupThreads } : {}),
     threads: parts.flatMap((part, index) => (part.threads ?? []).map(thread => ({ ...thread, threadUiId: relabel(thread.threadUiId, index) }))),
     sourceProvenance: parts.flatMap(part => part.sourceProvenance ?? []),
@@ -856,11 +854,12 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
     }
     let added = 0, overlapping = 0, conflicts = 0;
     for (const row of batch.messages) {
-      const merged = { ...row, threadUiId: ids.get(row.threadUiId), requestedWindowMembership: windowMembership(row, period) };
+      // Membership is evidence from the original batch, not the merged reporting span.
+      const merged = { ...row, threadUiId: ids.get(row.threadUiId) };
       const key = JSON.stringify([merged.threadUiId, row.messageUiId]), existing = messages.get(key);
       if (!existing) { messages.set(key, merged); added++; continue; }
       overlapping++;
-      // Capture time is when the UI was read, not message data, so re-observing an unchanged message is not a conflict.
+      // Capture time and window membership can differ without the message data changing.
       const comparable = (value: Observation) => ({ ...value, requestedWindowMembership: null as string | null,
         uiLabels: value.uiLabels ? { ...value.uiLabels, observedAt: null as string | null } : undefined });
       if (!isDeepStrictEqual(comparable(existing), comparable(merged))) conflicts++;
