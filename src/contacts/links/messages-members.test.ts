@@ -713,6 +713,40 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   assert.deepEqual(fs.readdirSync(csvOut), [], 'failed rebuilds publish nothing');
 });
 
+test('a Sheet refresh holds a saved People link when its contact gains the captured owner phone', t => {
+  const folder = tempFolder(t, 'messages-owner-phone-review-');
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const before = sheet();
+  const capture = batch('run-a', runA, [{ id: 'owner', phones: ['202-555-0199'] }]);
+  const owner = capture.conversations[0].participantMetadata[0];
+  owner.isSelf = true;
+  owner.selfRoleEvidence = 'Fixture owner role';
+  const gmailFile = save('gmail.json', { dataClass: 'private', source: 'email', account: 'owner@example.invalid',
+    retrievedAt: now, asOf: now, coverage: { start: now, end: now, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['cy@example.invalid'], cc: [] }] });
+  const reviewedSheetFile = save('before.json', before);
+  const options = { output, gmailFile, observationsFile: save('capture.json', capture) };
+  const prior = loadContactImport({ ...options, sheetFile: reviewedSheetFile });
+  const contact = prior.snapshot.contacts.find(row => row.id === 'c-cy');
+  assert.ok(contact);
+  const peopleLinksFile = save('people-links.json', { schemaVersion: 3, dataClass: 'private',
+    kind: 'owner-confirmed-people-links', confirmedAt: now, inputs: prior.linkReviewEvidence, rejections: [],
+    people: [{ displayName: contact.displayName, members: [{ source: 'google-contacts', sourceKey: contact.sourceKey },
+      { source: 'gmail', address: 'cy@example.invalid' }] }] });
+  const after = structuredClone(before);
+  after.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550199' }];
+  const imported = loadContactImport({ ...options, sheetFile: save('after.json', after), reviewedSheetFile, peopleLinksFile });
+  assert.deepEqual(imported.sheetReviewReceipt.needsAttention, [{ kind: 'People link', label: 'Cy Saved' }]);
+  assert.deepEqual(imported.peopleLinks.people, []);
+  assert.doesNotThrow(() => contactSnapshotGraph(imported));
+});
+
 test('removing only a competing number preserves a reviewed group slot', (t: Parameters<typeof tempFolder>[0]) => {
   const folder = tempFolder(t, 'messages-multiple-numbers-');
   const numbers = ['+12025550100', '+12025550102'];

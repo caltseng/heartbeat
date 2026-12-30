@@ -23,8 +23,8 @@ import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetCon
 import { CollectionError, hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
-import { gmailPeople, memberRef, reviewContactAllowed } from './connection-identity.ts';
-import { mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
+import { gmailPeople, memberRef, messagesOwnerPhones, reviewContactAllowed } from './connection-identity.ts';
+import { mailboxKey, phoneResolver } from '../core/identity.ts';
 import { contactSnapshotGraph } from './connection-graph.ts';
 import { confirmationConflict, migrateReviewLinks, reviewSourceGroups, stablePeopleReview, type ReviewAttention } from './people-review.ts';
 import type { PeopleLinks } from './connection-types.ts';
@@ -343,9 +343,7 @@ function readContactImport(options: ContactImportOptions) {
     const { current, priorNames, currentNames, retainsMemberAddress, retainsRejection, receipt } = sheetReview;
     const ownerAddresses = selfLinks?.ownerAddresses ?? [];
     const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(mailboxKey));
-    const ownerPhones = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
-      .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
-        normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
+    const ownerPhones = messagesOwnerPhones(observations?.threads);
     const hidden = new Set(selfLinks?.hiddenNames);
     const people = peopleLinks.people.flatMap(person => {
       const anchors = person.members.filter(member => member.source === 'google-contacts');
