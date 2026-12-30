@@ -101,6 +101,61 @@ test('existing Gmail copies keep the latest name when it returns to an earlier v
   assert.equal(gmailAddressNames(gmail, null).get('ada@example.invalid')?.name, 'Ada Fixture');
 });
 
+// The same synthetic message saved twice: once with full headers, once sparse (no peer, names, labels or direction).
+const sparse = (id: string, threadId: string, at: string) => ({
+  message: { id, threadId, historyId: null as string | null, labelIds: [] as string[],
+    internalDate: null as string | null, payload: { headers: [{ name: 'Date', value: new Date(at).toUTCString() }] } },
+  direction: 'unknown', directionEvidence: null as string | null });
+const received = (id: string, threadId: string, from: string, at: string) => {
+  const message = sent(id, threadId, owner, at);
+  message.message.labelIds = ['INBOX'];
+  message.message.payload.headers[0].value = from;
+  return { ...message, direction: 'received', directionEvidence: 'INBOX label' };
+};
+
+test('repeated Gmail messages keep what each copy knows and stop on conflicting facts in either order', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-duplicates-');
+  const save = (name: string, retrievedAt: string, messages: unknown[]) => {
+    const file = path.join(folder, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(snapshot('synthetic', retrievedAt, messages as ReturnType<typeof sent>[])));
+    return readGmailMetadata(file, 'synthetic');
+  };
+  const at = '2026-11-01T10:00:00Z', full = sent('m1', 't1', 'Ada Fixture <ada@example.invalid>', at);
+  const record = (source: ReturnType<typeof mergeGmailSources>) => {
+    const row = source.observations.find(item => item.providerMessageId === 'm1');
+    return { thread: row.providerThreadId, timestamp: row.timestamp, direction: row.direction, from: row.from,
+      to: [...row.to].sort(), names: row.headerNames, labels: [...row.labelIds ?? []].sort(), evidence: row.directionEvidence };
+  };
+  const expected = { thread: 't1', timestamp: '2026-11-01T10:00:00.000Z', direction: 'sent', from: owner,
+    to: ['ada@example.invalid'], names: [{ address: owner, name: 'Owner Fixture' }, { address: 'ada@example.invalid', name: 'Ada Fixture' }],
+    labels: ['SENT'], evidence: ['SENT label'] };
+  for (const [olderMessage, newerMessage] of [[full, sparse('m1', 't1', at)], [sparse('m1', 't1', at), full]]) {
+    const older = save('older', '2026-11-20T00:00:00.000Z', [olderMessage]);
+    const newer = save('newer', '2026-11-25T00:00:00.000Z', [newerMessage]);
+    const merged = mergeGmailSources([newer, older]);
+    assert.deepEqual(record(merged), expected, 'the sparse copy erases no thread, peer, direction or name');
+    assert.equal(merged.observations.length, 1, 'the message is kept once');
+    assert.equal(merged.duplicatesRemoved, 1);
+    assert.deepEqual([merged.account, merged.accountEvidence], [owner, 'owner-confirmed'], 'the mailbox stays eligible');
+    assert.deepEqual(gmailCoverageSummary(merged), { threads: 1, messages: 1, namedAddresses: 2,
+      latestActivity: '2026-11-01T10:00:00.000Z', participantAddresses: 2, datedMessages: 1 });
+  }
+
+  const conflicts: [string, unknown][] = [
+    ['thread', sent('m1', 't9', 'Ada Fixture <ada@example.invalid>', at)],
+    ['date', sent('m1', 't1', 'Ada Fixture <ada@example.invalid>', '2026-11-02T10:00:00Z')],
+    ['direction', received('m1', 't1', 'Owner Fixture <owner@example.invalid>', at)],
+    ['sender', received('m1', 't1', 'Ada Fixture <ada@example.invalid>', at)]];
+  for (const [fact, conflicting] of conflicts) {
+    for (const [first, second] of [[full, conflicting], [conflicting, full]]) {
+      const older = save('older', '2026-11-20T00:00:00.000Z', [first]), newer = save('newer', '2026-11-25T00:00:00.000Z', [second]);
+      assert.throws(() => mergeGmailSources([older, newer]),
+        (error: unknown) => errorCode(error) === 'snapshot_conflict' && new RegExp(fact).test((error as Error).message),
+        `conflicting ${fact} stops the merge`);
+    }
+  }
+});
+
 test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {
   const folder = tempFolder(t, 'gmail-snapshots-build-'), copies = path.join(folder, 'gmail');
   fs.mkdirSync(copies);

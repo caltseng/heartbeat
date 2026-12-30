@@ -46,6 +46,39 @@ function rowKey(row: GmailRow) {
     `row:${JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []])}`;
 }
 
+// The same message in two saved Gmail copies. Facts known in both (thread, time, direction, sender) must agree; a
+// sparser copy never erases what the other knows. Newer header names still replace older ones.
+function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+  const conflicts: string[] = [];
+  if (older.providerThreadId !== undefined && newer.providerThreadId !== undefined &&
+    older.providerThreadId !== newer.providerThreadId) conflicts.push('thread');
+  if (older.timestamp !== null && newer.timestamp !== null && Date.parse(older.timestamp) !== Date.parse(newer.timestamp) ||
+    older.internalDate != null && newer.internalDate != null && older.internalDate !== newer.internalDate) conflicts.push('date');
+  if (older.direction !== 'unknown' && newer.direction !== 'unknown' && older.direction !== newer.direction) conflicts.push('direction');
+  if (older.from !== null && newer.from !== null && older.from.toLowerCase() !== newer.from.toLowerCase()) conflicts.push('sender');
+  requireValue(!conflicts.length, `Saved Gmail copies disagree on the ${conflicts.join(', ')} of the same message; ` +
+    'check which copy is wrong before merging them.', 'snapshot_conflict');
+  const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  const names = !newer.headerNames?.length && older.headerNames?.length ? older : newer;
+  const merged: GmailRow = { ...older, ...newer, timestamp: newer.timestamp ?? older.timestamp,
+    direction: newer.direction === 'unknown' ? older.direction : newer.direction,
+    from: newer.from ?? older.from, to: union(older.to, newer.to), cc: union(older.cc, newer.cc),
+    ...(older.bcc || newer.bcc ? { bcc: union(older.bcc, newer.bcc) } : {}),
+    ...(older.providerThreadId ?? newer.providerThreadId ? { providerThreadId: older.providerThreadId ?? newer.providerThreadId } : {}),
+    ...(older.internalDate !== undefined || newer.internalDate !== undefined ? { internalDate: newer.internalDate ?? older.internalDate } : {}),
+    ...(older.providerHistoryId !== undefined || newer.providerHistoryId !== undefined ?
+      { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}),
+    ...(older.labelIds || newer.labelIds ? { labelIds: union(older.labelIds, newer.labelIds) } : {}),
+    ...(older.directionEvidence || newer.directionEvidence ?
+      { directionEvidence: union(older.directionEvidence, newer.directionEvidence) } : {}),
+    ...(newer.nativeHeaders ?? older.nativeHeaders ? { nativeHeaders: newer.nativeHeaders ?? older.nativeHeaders } : {}) };
+  delete merged.headerNames;
+  delete merged.headerNameSource;
+  if (names.headerNames) merged.headerNames = names.headerNames;
+  if (names.headerNameSource) merged.headerNameSource = names.headerNameSource;
+  return merged;
+}
+
 function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {
   const threads = new Set<string>(), participants = new Set<string>();
   let datedMessages = 0, legacyThreads = 0, latest: string | null = null;
@@ -88,7 +121,8 @@ function requireGwscliPredecessors(sources: ReadonlyMap<string, GmailSource>) {
 }
 
 // Merges saved copies by stable message identity. Newer copies (by retrieval time) add and update messages and names; a
-// message missing from a partial newer copy is kept; repeated copies and messages are removed.
+// message missing from a partial newer copy is kept; repeated copies and messages are removed, keeping what each copy
+// knows about a message and stopping when copies disagree on its thread, date, direction or sender.
 function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snapshots: GmailSource[]; duplicatesRemoved: number } {
   const unique = new Map<string, GmailSource>();
   for (const source of inputs) if (!unique.has(source.inputDigest)) unique.set(source.inputDigest, source);
@@ -107,14 +141,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
       const key = rowKey(row), older = copies.get(key);
       if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
-      if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
-      const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
-      copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
-        ...(row.internalDate !== undefined || older.internalDate !== undefined ? { internalDate: row.internalDate ?? older.internalDate } : {}),
-        direction: row.direction === 'unknown' ? older.direction : row.direction,
-        ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
-          { headerNameSource: row.headerNameSource ?? older.headerNameSource } : {}),
-        ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) });
+      copies.set(key, fromTakeout ? mergeTakeoutGmailRows(older, row) : mergeNativeGmailRows(older, row));
     }
   }
   // Takeout fills gaps without replacing established Gmail evidence when both copies have it.
