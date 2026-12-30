@@ -19,7 +19,8 @@ import { planFriendshipTags, friendshipTagReadback, sameTags, columnName } from 
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
   type HelperSecrets } from './helper-auth.ts';
-import { createSaveLog, MAX_SAVES, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { createSaveLog, MAX_SAVES, openMergeLog, sameCell, UNDO_MOVED_MESSAGE, undoMoved, undoPlan, type SaveEntry, type SavedCell,
+  type SavedTab } from './helper-saves.ts';
 import { createdRowUnchanged, planCreateContact } from './helper-create-contact.ts';
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
@@ -772,7 +773,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   async function writeAndRead(cells: SavedCell[], sheetIds: Partial<Record<SavedTab, number>>,
     addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown,
     exact?: { width: number; height?: number; merge?: NonNullable<SaveEntry['merge']>; state?: 'before' | 'after'; beforeSend?: () => void },
-    readEntered = false) {
+    readEntered = false, movedAt?: (read: (tab: SavedTab) => unknown[][]) => boolean) {
     const argumentsFor = (value: typeof values) => cellArgs(config.spreadsheetId, cells.map(cell =>
       ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column, value: value(cell), ...range(cell.tab) })),
     addSheet, exact && { width: exact.width, height: exact.height, sheetId: sheetIds.selected });
@@ -799,9 +800,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const applied = exact?.merge ? matchesMerge(live, cells, exact.merge, exact.state ?? 'after', values) : exact ?
       cells.every(cell => (live.entered?.[cell.row]?.[cell.column] ?? null) === (values(cell) ?? null)) :
       cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
+    const moved = movedAt?.(tabValues) ?? false;
     if (exact?.merge) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
-    try { receipt({ kind: 'helper-cell-readback', at: now(), applied }); } catch { /* The write receipt holds the prior values. */ }
-    return { applied, declined, selected, table, retrievedAt: live.retrievedAt, entered: live.entered };
+    try { receipt({ kind: 'helper-cell-readback', at: now(), applied, ...(moved ? { moved } : {}) }); }
+    catch { /* The write receipt holds the prior values. */ }
+    return { applied, moved, declined, selected, table, retrievedAt: live.retrievedAt, entered: live.entered };
   }
 
   function exactGrid({ sheetId, values, entered }: ReturnType<typeof readOnce>): MergeGrid {
@@ -999,10 +1002,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
     if (entry.kind === 'household' && table && !householdUndoPreservesMembership(table, selected.values, plan.cells))
       return { state: 'conflict', message: 'Undo would change other household memberships. Nothing was undone.' };
-    const { applied, declined, selected: restored, retrievedAt, entered } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
-      entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
-      created ? { width: selected.width } : undefined, entry.kind === 'tags');
-    const message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
+    const { applied: written, moved, declined, selected: restored, retrievedAt, entered } = await writeAndRead(plan.cells, entry.sheetIds, null,
+      cell => cell.prior, entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
+        created ? { width: selected.width } : undefined, entry.kind === 'tags',
+      read => undoMoved(plan.cells, cell => cell.prior, read));
+    // A write that may have landed on another contact is never reported as undone or retried; its receipt holds every prior value.
+    const applied = written && !moved;
+    const message = moved ? UNDO_MOVED_MESSAGE : applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
     if (!entry.merge) {
       entry.state = applied ? 'undone' : 'undo-failed';
       entry.message = message;

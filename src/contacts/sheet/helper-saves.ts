@@ -86,6 +86,30 @@ export function openMergeLog(receiptFile: string | null, spreadsheetId: string, 
   };
 }
 
+type KeyedCell = SavedCell & { key: NonNullable<SavedCell['key']> };
+// The cell's column header and its row's key still name the place this save wrote. A rewritten key is compared as a cell value.
+const identityHolds = (c: KeyedCell, values: unknown[][], rewritten?: { value: unknown }) =>
+  values[0]?.[c.column] === c.header && values[0]?.[c.key.column] === c.key.header &&
+  (rewritten ? sameCell(values[c.row]?.[c.key.column], rewritten.value) : values[c.row]?.[c.key.column] === c.key.value);
+
+export const UNDO_MOVED_MESSAGE =
+  'Sheet rows or columns changed while undoing; another cell may have been overwritten. Check the helper receipt.';
+
+// Read-back check after an Undo write, mirroring the save's own: true when a written cell's header or row key no longer
+// matches, so the write may have landed on another contact. Undo of a created contact or household clears its own key on
+// purpose; there the row must show the restored key and the original key must not have moved to another row.
+export function undoMoved(cells: SavedCell[], restored: (cell: SavedCell) => unknown, read: (tab: SavedTab) => unknown[][]) {
+  const at = (tab: SavedTab, row: number, column: number) => `${tab}\u0000${row}\u0000${column}`;
+  const written = new Map(cells.map(c => [at(c.tab, c.row, c.column), { value: restored(c) }]));
+  return cells.some(c => {
+    if (c.key === null) return false;
+    const values = read(c.tab), rewritten = written.get(at(c.tab, c.row, c.key.column));
+    if (!rewritten) return !identityHolds(c as KeyedCell, values);
+    return !identityHolds(c as KeyedCell, values, rewritten) ||
+      values.some((row, index) => index > 0 && index !== c.row && row?.[c.key.column] === c.key.value);
+  });
+}
+
 // Cells Undo rewrites, or why it cannot: every keyed cell must still hold what this save wrote, in a row still keyed the same.
 export function undoPlan(entry: SaveEntry, read: (tab: SavedTab) => unknown[][]):
   { ok: true; cells: SavedCell[] } | { ok: false; message: string } {
@@ -93,8 +117,7 @@ export function undoPlan(entry: SaveEntry, read: (tab: SavedTab) => unknown[][])
   if (entry.state !== 'saved' || !cells.length) return { ok: false, message: 'This save cannot be undone.' };
   for (const c of cells) {
     const values = read(c.tab);
-    if (values[0]?.[c.column] !== c.header || values[0]?.[c.key.column] !== c.key.header ||
-      values[c.row]?.[c.key.column] !== c.key.value)
+    if (!identityHolds(c as KeyedCell, values))
       return { ok: false, message: 'Sheet rows or columns moved since this save. Nothing was undone.' };
     if (!sameCell(values[c.row]?.[c.column], c.written))
       return { ok: false, message: 'The Sheet changed since this save. Nothing was undone.' };

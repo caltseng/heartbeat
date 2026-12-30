@@ -42,7 +42,10 @@ It restarts on failure. Find `sheet-helper.log` in
   happened, check the Sheet and `triage-sync-receipts.jsonl` before choosing
   **Retry**. A moved row can leave a change on the wrong contact.
 - **Recent saves** lists writes. **Undo** restores unchanged cells. After undoing
-  a tag or Christian status save, reload the page to see the change.
+  a tag or Christian status save, reload the page to see the change. If rows or
+  columns move while undoing, the save shows **Undo not confirmed**: check the
+  Sheet and `triage-sync-receipts.jsonl`, since another contact's cell may have
+  been overwritten. Heartbeat doesn't retry that Undo.
 - After interrupted household saves, **Check status** and review the Sheet.
   **Acknowledge** only dismisses the warning. Review existing households before
   choosing **Apply draft**.

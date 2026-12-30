@@ -8,6 +8,7 @@ import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { errorCode, CollectionError, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, writeGwscli, type SyncConfig, type WriteMode } from './triage-sync.ts';
+import { undoMoved, type SavedCell } from './helper-saves.ts';
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { createHelperSession, mintPairingCode, type HelperSession } from './helper-auth.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
@@ -1274,6 +1275,48 @@ test('each save is listed for the page, and Undo restores prior cells only while
   assert.equal(refused.restoredTags, undefined);
   assert.match(refused.message, /changed since this save/);
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: 'missing' })).body).state, 'conflict');
+});
+
+test('an Undo whose rows or columns move mid-write reports a possible overwrite with its receipt and is never replayed', async t => {
+  const swaps = {
+    sort: (values: unknown[][]) => { [values[1], values[2]] = [values[2], values[1]]; },
+    column: (values: unknown[][]) => { for (const row of values) [row[TAGS - 1], row[TAGS]] = [row[TAGS], row[TAGS - 1]]; }
+  };
+  for (const [name, move] of Object.entries(swaps)) {
+    let undoing = false;
+    const sheet = fakeSheet({ beforeWrite: values => { if (undoing) { undoing = false; move(values); } } });
+    const port = await sheet.helper.listen();
+    t.after(() => sheet.helper.close());
+    const post = (urlPath: string, value: unknown) => request(port, { method: 'POST', path: urlPath,
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
+    assert.equal(JSON.parse((await post('/v1/changes', body([{ contactId: ada.contactId, before: [], after: ['Work'] }]))).body)
+      .results[0].state, 'saved', name);
+    const [save] = JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+    undoing = true;
+    const writes = sheet.writes.length;
+    const result = JSON.parse((await post('/v1/saves/undo', { id: save.id })).body);
+    assert.deepEqual([result.state, result.message, result.restoredTags], ['conflict',
+      'Sheet rows or columns changed while undoing; another cell may have been overwritten. Check the helper receipt.', undefined], name);
+    assert.ok(sheet.receipts.some(entry => entry.kind === 'helper-cell-readback' && entry.moved === true), name);
+    assert.ok(Array.isArray(sheet.receipts.filter(entry => entry.kind === 'helper-cell-write').at(-1)?.cells), name);
+    assert.equal(sheet.writes.length, writes + 1, `${name}: the Undo is sent once`);
+    assert.equal(JSON.parse((await request(port, { path: '/v1/saves' })).body).saves[0].state, 'undo-failed', name);
+    assert.equal(JSON.parse((await post('/v1/saves/undo', { id: save.id })).body).state, 'conflict', `${name}: no automatic replay`);
+    assert.equal(sheet.writes.length, writes + 1, name);
+  }
+});
+
+test('Undo read-back follows rows whose own key the Undo clears on purpose', () => {
+  const header = ['Contact ID', 'Name'], key = { column: 0, header: 'Contact ID', value: 'new-id' };
+  const cells: SavedCell[] = [{ tab: 'selected', row: 2, column: 0, header: 'Contact ID', prior: null, written: 'new-id', key },
+    { tab: 'selected', row: 2, column: 1, header: 'Name', prior: null, written: 'New Fixture', key }];
+  const restored = (cell: SavedCell) => cell.prior;
+  assert.equal(undoMoved(cells, restored, () => [header, ['contact-a', 'Ada'], []]), false, 'the created row was cleared');
+  assert.equal(undoMoved(cells, restored, () => [header, ['new-id', 'New Fixture'], []]), true,
+    'a sort moved the created row, so the Undo cleared another row');
+  assert.equal(undoMoved(cells, restored, () => [header, ['contact-a', 'Ada'], ['contact-b', '']]), true,
+    'another contact now sits in the cleared row');
+  assert.equal(undoMoved(cells, restored, () => [['Name', 'Contact ID'], ['contact-a', 'Ada'], []]), true, 'columns moved');
 });
 
 test('a tag-only Undo does not confirm formula-derived Christian status as a checkbox', async t => {
