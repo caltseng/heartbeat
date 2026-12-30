@@ -31,7 +31,7 @@ interface ContactSnapshot {
   exportedAt?: string | null;
   contacts: PreviewContact[];
   ignoredRows: number;
-  sheet?: { spreadsheetId: string; selectedTab: string; retrievedAt: string | null; asOf: string | null;
+  sheet?: { spreadsheetId: string; selectedTab: string; selectedGridId?: number; retrievedAt: string | null; asOf: string | null;
     households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
     christianStatusColumn?: boolean;
     aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; addresses: Address[]; targetId: string;

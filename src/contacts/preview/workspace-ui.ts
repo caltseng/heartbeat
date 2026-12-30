@@ -241,6 +241,7 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
     ...(chrome.portraitKeys?.size ? { portraitKeys: [...chrome.portraitKeys] } : {}),
     duplicatePairs: chrome.duplicatePairs?.length ? chrome.duplicatePairs : undefined,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
+      gridId: snapshot.sheet.selectedGridId,
       aliasRevision: sheetAliasRevision(snapshot.sheet),
       ...(chrome.storeBacked ? { storeBacked: true } : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
     sources

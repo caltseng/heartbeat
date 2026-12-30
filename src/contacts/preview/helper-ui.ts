@@ -60,7 +60,6 @@ detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.s
 // Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
 const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
 let helperReady=false;
-const contactMethodGeneration=JSON.parse($('#heartbeat-contact-method-generation')?.textContent||'null');
 const contactAreas=new Map();
 async function helperCall(path,body){
  const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)}),headers={};
@@ -284,8 +283,7 @@ function redrawContact(area,person){
 // People with no saved email or phone can add one here; it goes to the Sheet through the helper, is read back and can be undone.
 function contactAdd(area,person){
  contactAreas.set(area,person);
- const generation=contactMethodGeneration;
- const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&generation&&person?.taggable&&
+ const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&person?.taggable&&
   !person.contact?.methods.some(method=>method.type==='email'||method.type==='phone');
  // Status refreshes (window focus, read-back) keep an open form or a running save for the same person.
  if(ok&&old?.dataset.key===person.key)return;
@@ -312,7 +310,7 @@ function contactAdd(area,person){
   save.disabled=cancel.disabled=true;status.textContent='Saving to your Sheet…';
   try{
    const result=await helperCall('/v1/contact-methods',{kind:'contact-method-add',contactId:person.id,
-    spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,generation,
+    spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,selectedGridId:data.sheet.gridId,
     ...(email?{email}:{}),...(phone?{phone}:{}),before:{emails:list('email'),phones:list('phone')}});
    if(!result.contact||(result.state!=='saved'&&result.state!=='conflict')){
     status.textContent=result.message;save.disabled=cancel.disabled=false;return;
@@ -330,7 +328,10 @@ function contactAdd(area,person){
      if(restoreFocus){status.tabIndex=-1;status.focus();}
     }
    }
-  }catch(error){status.textContent=error.message;save.disabled=cancel.disabled=false;}
+  }catch(error){
+   status.textContent=error.code==='wrong_target'?'The helper is connected to a different Sheet or tab. Open an updated page before adding contact info.':error.message;
+   save.disabled=cancel.disabled=false;
+  }
  };
  wrap.append(add,form,status);area.append(wrap);
 }
@@ -388,12 +389,12 @@ export function withCreatedContacts(html: string, rows: readonly unknown[]): str
   return `${html.slice(0, at)}<script id="heartbeat-created-contacts" type="application/json">${jsonForHtml(rows)}</script>${html.slice(at)}`;
 }
 
-export function withHelperUI(html: string, contactMethodGeneration: string): string {
+export function withHelperUI(html: string): string {
   const policy = /<meta http-equiv="Content-Security-Policy" content="[^"]*; script-src [^"]*; style-src [^"]*">/.exec(html)?.[0];
   const end = html.lastIndexOf('</body>');
   if (!policy || end < 0 || !html.includes('<script id="workspace-data"') || !html.includes('</head>')) return html;
   const allowed = policy.replace('; script-src ', `; script-src ${scriptHash(HELPER_UI_SCRIPT)} `)
     .replace('; style-src ', `; style-src ${scriptHash(HELPER_UI_STYLE)} `);
-  const page = `${html.slice(0, end)}<script id="heartbeat-contact-method-generation" type="application/json">${jsonForHtml(contactMethodGeneration)}</script><script>${HELPER_UI_SCRIPT}</script>${html.slice(end)}`;
+  const page = `${html.slice(0, end)}<script>${HELPER_UI_SCRIPT}</script>${html.slice(end)}`;
   return page.replace(policy, () => allowed).replace('</head>', () => `<style>${HELPER_UI_STYLE}</style></head>`);
 }

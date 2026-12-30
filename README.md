@@ -22,7 +22,14 @@ npm ci
 npm run contacts:demo -- --output .private\contacts\interactive-001
 ```
 
-Use a fresh output folder and open its `index.html`.
+Use a new output folder for each run; the demo won't overwrite an earlier run.
+The demo writes `index.html` and exits with code `2` to signal that the
+synthetic history is intentionally incomplete. Treat any other nonzero exit
+as a failure.
+
+Open the output folder's `index.html` for two report graphs: all four
+communication channels with incomplete history, and email only with declared
+complete coverage. The demo does not generate the Home page shown above.
 
 ## Using your own data
 

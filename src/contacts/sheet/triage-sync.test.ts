@@ -491,21 +491,41 @@ test('one owner approval covers multiple contacts and a declined or closed promp
   }
 });
 
-test('native write limits defer excess rows without writing or guarding them as committed', async () => {
-  const sheet = fakeSheet();
+test('a mixed batch projects each fresh preflight once, even when native write limits split it', async t => {
+  const decodesAtWrite: number[][] = [];
+  const sheet = fakeSheet({ beforeWrite: () => {
+    const inputs = parseMock.mock.calls.map(call => call.arguments[0]);
+    decodesAtWrite.push([
+      inputs.filter(json => typeof json === 'string' &&
+        json.startsWith('{"schemaVersion":1,"dataClass":"private","kind":"google-sheets-contacts"')).length,
+      inputs.filter(json => json === '["Choir"]').length,
+    ]);
+  } });
+  const parseMock = t.mock.method(JSON, 'parse');
   const tags = Array.from({ length: 50 }, (_, i) => `${i}:${'x'.repeat(70)}`);
   const changes = Array.from({ length: 12 }, (_, i) => {
     const contactId = `fixture-${i}`;
     sheet.values.push([contactId, 'Fixture', '[]', '[]', '[]', '[]', `[${i + 4}]`, '', '', '']);
     return { contactId, before: [] as string[], after: tags };
   });
-  const results = await sheet.helper.sync(body(changes));
+  const batch = [...changes, { ...ada, before: ['Stale baseline'] }, { contactId: 'contact-b', before: [], after: ['Choir'] }];
+  const cards = await sheet.helper.sync(body(batch));
+  const results = cards.slice(0, changes.length), [conflict, alreadySaved] = cards.slice(changes.length);
+  assert.deepEqual([conflict.state, conflict.current?.tags, alreadySaved.state], ['conflict', [], 'saved']);
   const queued = changes.filter((_, i) => results[i].state === 'next-batch');
   assert.ok(queued.length > 0 && queued.length < changes.length);
   assert.equal(sheet.writes[0].length, changes.length - queued.length);
   assert.ok(results.filter(r => r.state === 'next-batch').every(r => r.notWritten && !r.requiresReview));
-  assert.ok((await sheet.helper.sync(body(queued))).every(r => r.state === 'saved'));
-  assert.equal(sheet.writes.flat().length, changes.length);
+  // Before readback: two workbook decodes, and one unchanged tag-cell decode each for projection, current rows and planning.
+  assert.deepEqual(decodesAtWrite, [[2, 3]]);
+  const stale = queued[0];
+  sheet.values.find(row => row[0] === stale.contactId)[TAGS] = '["Human edit"]';
+  parseMock.mock.resetCalls();
+  const retried = await sheet.helper.sync(body(queued));
+  assert.deepEqual([retried[0].state, retried[0].current?.tags], ['conflict', ['Human edit']]);
+  assert.ok(retried.slice(1).every(r => r.state === 'saved'));
+  assert.deepEqual(decodesAtWrite, [[2, 3], [2, 3]]);
+  assert.equal(sheet.writes.flat().length, changes.length - 1);
 });
 
 test('a command that never launched is distinguished from an ambiguous write', async () => {
@@ -750,16 +770,7 @@ test('the helper adds Recent saves and household editing to the pages it serves,
   assert.deepEqual(policy(served, 'script-src').sort(), [...policy(page, 'script-src'), scriptHash(HELPER_UI_SCRIPT)].sort());
   assert.deepEqual(policy(served, 'style-src').sort(), [...policy(page, 'style-src'), scriptHash(HELPER_UI_STYLE)].sort());
   assert.ok(served.includes(`<style>${HELPER_UI_STYLE}</style></head>`) && served.includes(`<script>${HELPER_UI_SCRIPT}</script></body>`));
-  const status = await rawRequest(port, 'GET', '/v1/status', {
-    'sec-fetch-site': 'same-origin', [TRIAGE_SYNC_TOKEN_HEADER]: 'k'.repeat(43)
-  });
-  assert.equal(status.status, 200);
-  const { contactMethodGeneration } = JSON.parse(status.body);
-  assert.match(contactMethodGeneration, /^[a-f0-9-]{36}$/);
-  const generation = `<script id="heartbeat-contact-method-generation" type="application/json">${JSON.stringify(contactMethodGeneration)}</script>`;
-  assert.ok(served.includes(generation));
   assert.equal(served.replace(`<style>${HELPER_UI_STYLE}</style>`, '').replace(`<script>${HELPER_UI_SCRIPT}</script>`, '')
-    .replace(generation, '')
     .replace(` ${scriptHash(HELPER_UI_SCRIPT)}`, '').replace(` ${scriptHash(HELPER_UI_STYLE)}`, ''), page, 'nothing else changes');
   assert.doesNotMatch(HELPER_UI_SCRIPT, /eval\(|XMLHttpRequest|https:|sessionStorage/);
 });

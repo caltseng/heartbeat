@@ -1,6 +1,8 @@
 # Heartbeat architecture and local data flow
 
 Heartbeat is a local saved-file pipeline. [Privacy](privacy.md) governs access.
+See the [identity, verified edits and publication plan](spec/contacts-boundaries-plan.md)
+for proposed changes to these boundaries.
 
 ## End-to-end data flow
 
@@ -18,14 +20,14 @@ flowchart LR
   helper -->|approved writes| sheet
 ```
 
-The Sheet owns people, households and tags; other [sources](import-data.md) supply
-dated metadata. Builds match activity by exact address or reviewed links. See
-the [build gates](spec/README.md#build-gates), [refresh and rollback runbook](runbooks/private-refresh.md)
-and [Sheet helper contract](spec/contacts-identity-review.md#sheet-helper).
+The Sheet owns people, households and tags; [other sources](import-data.md) supply
+dated metadata. Builds match activity by exact address or reviewed links.
+[Build gates](spec/README.md#build-gates), [refresh and rollback](runbooks/private-refresh.md),
+[Sheet helper](spec/contacts-identity-review.md#sheet-helper).
 
 ## Module map
 
-Code lives in `src/contacts/`. `core/` imports no sibling folders.
+In `src/contacts/`, `core/` imports no siblings.
 
 | Folder | Holds |
 | --- | --- |
@@ -41,12 +43,12 @@ Code lives in `src/contacts/`. `core/` imports no sibling folders.
 | store/ | Synthetic SQLite store, dashboard and maintenance |
 | dev/ | Synthetic demos, rehearsal, fakes and the `gwscli` contract snapshot |
 
-`scripts/` holds the test runner, checks and documentation asset generators.
+`scripts/` holds the test runner, checks and docs asset generators.
 
 ## Commands
 
 Run `npm run <script> -- <args>`. Builds need a new, empty output folder.
-Exit **0** succeeds, **2** is partial, **1** fails without publishing.
+Exit **0**: success; **2**: partial; **1**: failure without publishing.
 
 | Script | Entry point | What it does |
 | --- | --- | --- |
@@ -101,16 +103,15 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `check` | — | `typecheck`, `check:types` and `check:private` |
 | `ci` | — | `check` then `test`; run before publishing |
 
-See [development](development.md#checks-and-ci) for contract refresh, browser
-probes and check settings.
+[Contract refresh, browser probes and check settings](development.md#checks-and-ci).
 
 Removed: `contacts:retrieve-recurring` ([disabled](privacy.md#recurring-metadata-retrieval)).
 
 ## Where private files live
 
 Keep [private files](spec/contacts-data-schema.md#saved-files-and-browser-state)
-local and out of Git per the [privacy policy](privacy.md). See the
-[refresh runbook](runbooks/private-refresh.md) for run folders and receipts.
+local and out of Git ([privacy policy](privacy.md)).
+[Run folders and receipts](runbooks/private-refresh.md).
 Ignored `.private/contacts/` is synthetic-only.
 
 ## Synthetic SQLite foundation

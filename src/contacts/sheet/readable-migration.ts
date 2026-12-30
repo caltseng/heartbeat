@@ -72,6 +72,12 @@ const projected = (grid: Grid): Grid => {
 const workbook = (request: Request, grid: Grid, household: Grid | undefined, at: string) =>
   sheetSnapshot(request, projected(grid), household && projected(household), at);
 
+function liveWorkbook(request: Request, grid: Grid, household: Grid | undefined, at: string) {
+  const snapshot = workbook(request, grid, household, at);
+  snapshot.tabs[0].sheetId = grid.id;
+  return Buffer.from(encode(snapshot));
+}
+
 function verify(request: Request, legacy: Grid, readable: Grid, household: Grid | undefined, at: string) {
   const left = sheetSnapshot(request, legacy, household, at);
   const legacyBytes = Buffer.from(encode(workbook(request, legacy, household, at)));
@@ -227,7 +233,7 @@ export function migrateReadableSheet(action: 'trial' | 'cutover' | 'rollback', r
     const [liveGrid, archiveGrid, liveHousehold] = grids([live, archived], current, record.householdId);
     requireValue(gridDigest(liveGrid.values) === record.readableGrid && gridDigest(archiveGrid.values) === record.legacyGrid &&
       householdDigest(liveHousehold) === record.householdGrid, 'Cutover data changed. Keep writers paused.', 'sheet_input_changed');
-    pin(readableBytes);
+    pin(liveWorkbook(request, liveGrid, liveHousehold, record.buildAt));
     publish(cutDone, { requestDigest: digest, rows });
     return { rows, tabsRenamed: preCut ? 2 : 0 };
   }
@@ -235,7 +241,7 @@ export function migrateReadableSheet(action: 'trial' | 'cutover' | 'rollback', r
   const [legacy, hh] = grids([legacyTab], tabs, householdId);
   requireValue(gridDigest(legacy.values) === record.legacyGrid, 'Legacy backup was edited. Keep both tabs and reconcile locally.');
   checkConsumers(request, legacy, pinnedBytes);
-  const at = now(), restored = Buffer.from(encode(workbook(request, legacy, hh, at)));
+  const at = now(), restored = liveWorkbook(request, legacy, hh, at);
   projectPreviewSheet(restored, 'private', at);
   if (postCut) {
     requireValue(!fs.existsSync(rolled), 'A rollback write was already attempted; inspect the saved intent before doing anything else.',

@@ -75,7 +75,7 @@ function sheet(people = PEOPLE) {
     json(email ? [{ label: 'Home', value: email }] : []), json(phone ? [{ label: 'Mobile', value: phone }] : []), '[]',
     json([index + 2]), household, tags.length ? json(tags) : '']);
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'google-sheets-contacts', spreadsheetId: 'example-sheet',
-    selectedTab: 'Contacts', retrievedAt: RETRIEVED, asOf: null as string | null, tabs: [{ title: 'Contacts', values: [HEADERS, ...rows] },
+    selectedTab: 'Contacts', retrievedAt: RETRIEVED, asOf: null as string | null, tabs: [{ title: 'Contacts', sheetId: 0, values: [HEADERS, ...rows] },
       { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['hh-rivera', 'Rivera household'],
         ['hh-okafor', 'Okafor household']] }] };
 }
@@ -1543,7 +1543,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
     ['/duplicate-people.html', duplicatePages.people],
     ['/link-people.html', renderLinkPeoplePage({ snapshot: duplicateSnapshot, sources: [], chrome: duplicateActivity.chrome,
       data: null, businessData: '', reachActions: null })]
-  ].map(([name, html]) => [name, withHelperUI(html, 'synthetic')] as const));
+  ].map(([name, html]) => [name, withHelperUI(html)] as const));
   const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
   const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
@@ -1594,7 +1594,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
         break;
       }
       case 'GET /v1/status':
-        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true, contactMethodGeneration: 'synthetic',
+        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet',         selectedTab: 'Contacts', writes: true,
           ...mergeState() })); break;
       case 'POST /v1/sheet-merges/review':
         req.resume(); res.end(json({ state: 'ready', reviewed: 'a'.repeat(64), rows: [2, 16], names: ['Maya Rivera', 'Maya Rivera'],
@@ -1660,16 +1660,16 @@ async function captureHelper(output: string, contactRetryOnly = false) {
           const area=$('#contact-inspector .app-contact'), entered='new.maya@example.invalid';
           const current=${json(present ? 'new.maya@example.invalid' : 'different.maya@example.invalid')};
           const originalFetch=window.fetch.bind(window);
-          let calls=0,statusAfterRestart=false;
+          let calls=0,statusRefreshed=false;
           window.fetch=async(url,options)=>{
             if(url==='/v1/status'){
-              const state=await (await originalFetch(url,options)).json();
-              statusAfterRestart=true;
-              return Response.json({...state,contactMethodGeneration:'replacement-helper'});
+              const response=await originalFetch(url,options);
+              statusRefreshed=true;
+              return response;
             }
             if(url!=='/v1/contact-methods')return originalFetch(url,options);
             const body=JSON.parse(options.body);
-            if(body.contactId!=='c-maya'||body.spreadsheetId!=='example-sheet'||body.selectedTab!=='Contacts'||body.generation!=='synthetic'||
+            if(body.contactId!=='c-maya'||body.spreadsheetId!=='example-sheet'||body.selectedTab!=='Contacts'||
               body.email!==entered||body.before.emails.length||body.before.phones.length)
               throw Error('Unexpected contact request');
             if(++calls===1)return Promise.reject(new TypeError('Synthetic lost response'));
@@ -1680,7 +1680,7 @@ async function captureHelper(output: string, contactRetryOnly = false) {
           };
           await wait('.app-contact-add');
           window.dispatchEvent(new Event('focus'));
-          await until(()=>statusAfterRestart,'helper status after restart');
+          await until(()=>statusRefreshed,'helper status refresh');
           $('.contact-select[data-person="c-daniel"]').click();
           $('.contact-select[data-person="c-maya"]').click();
           (await wait('.app-contact-add')).click();

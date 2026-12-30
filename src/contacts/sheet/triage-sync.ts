@@ -15,7 +15,7 @@ import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
   EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
-import { planFriendshipTags, friendshipTagReadback, sameTags, columnName } from './friendship-tags.ts';
+import { prepareFriendshipTagPlanner, type planFriendshipTags, friendshipTagReadback, sameTags, columnName } from './friendship-tags.ts';
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
   type HelperSecrets } from './helper-auth.ts';
@@ -413,12 +413,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const values = gridCells(rows, config.range.columns, guarded);
     for (const row of values) while (row.at(-1) === null) row.pop();
     const retrievedAt = now();
-    return { bytes: workbookBytes(values, retrievedAt), sheetId, width, height, values, retrievedAt,
+    return { bytes: workbookBytes(values, retrievedAt, sheetId), sheetId, width, height, values, retrievedAt,
       ...(exact ? { entered: enteredCells(rows) } : {}) };
   }
-  function workbookBytes(values: unknown[][], retrievedAt: string) {
+  function workbookBytes(values: unknown[][], retrievedAt: string, sheetId: number) {
     const workbook = structuredClone(baseline);
-    workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab).values = values;
+    Object.assign(workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab), { values, sheetId });
     workbook.retrievedAt = retrievedAt;
     workbook.asOf = null;
     return Buffer.from(JSON.stringify(workbook));
@@ -473,11 +473,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const changes = changeSet(body, config);
     // Effective values alone cannot distinguish a formula from the cell the suggestion wrote.
     const exactStatus = changes.some(change => change.christianStatus?.expectedTags !== undefined);
-    let first: Awaited<ReturnType<typeof read>>, businesses: Set<string>;
+    let first: Awaited<ReturnType<typeof read>>, planner: ReturnType<typeof prepareFriendshipTagPlanner>;
     try {
       first = await read(checkedGridId, exactStatus);
-      businesses = new Set(projectPreviewSheet(first.bytes, 'private', first.retrievedAt).contacts
-        .filter(contact => contact.business).map(contact => contact.id));
+      planner = prepareFriendshipTagPlanner(first.bytes);
     }
     catch (error) {
       if (errorCode(error) === 'sheet_grid_changed') return changes.map(c => ({ contactId: c.contactId,
@@ -487,18 +486,18 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return changes.map(c => ({ contactId: c.contactId, state: 'retry', notWritten: true,
         message: 'The Sheet could not be read; retrying.' }));
     }
-    const { bytes: preflight, sheetId, width, height, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
+    const { sheetId, width, height, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
     const rows = currentRows(values, first.entered), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
-      idColumn: 'Contact ID', sheetInputDigest: hash(preflight), lastEditedAt: null, changes: list }));
+      idColumn: 'Contact ID', sheetInputDigest: planner.sheetInputDigest, lastEditedAt: null, changes: list }));
     for (const change of changes) {
       const row = rows.get(change.contactId);
       if (!row) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', message: 'This contact is no longer in the Sheet.' });
         continue;
       }
-      if (businesses.has(change.contactId) && !change.notBusiness) {
+      if (planner.isBusiness(change.contactId) && !change.notBusiness) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', businessBlocked: true,
           message: BUSINESS_CONFLICT_MESSAGE });
         continue;
@@ -548,7 +547,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         results.set(c.contactId, { contactId: c.contactId, state: 'saved', observedAt, message: 'Saved to Sheet.' });
         continue;
       }
-      try { planFriendshipTags(draft([c]), preflight); plannable.push(c); }
+      try { planner.plan(draft([c])); plannable.push(c); }
       catch (error) {
         results.set(c.contactId, { contactId: c.contactId, state: 'conflict', current: currentOf(row), message:
           errorCode(error) === 'friendship_tags_conflict' ? 'The Sheet changed since this draft.' : 'This change cannot be planned.' });
@@ -567,7 +566,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         message, ...(columnApproval ? { columnApproval } : {}) });
       return done();
     };
-    let plan = planFriendshipTags(draft(plannable), preflight);
+    let plan = planner.plan(draft(plannable));
     if (plannedWidth(plan) > config.range.columns)
       return notWritten('Widen the configured Sheet range to make room for the new column, then restart the helper. Nothing was written.');
     let args = writeArgs(plan, config, sheetId, width, height);
@@ -578,7 +577,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       for (const c of plannable.splice(Math.ceil(plannable.length / 2))) {
         results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', notWritten: true, message: 'Queued for the next Sheet batch.' });
       }
-      plan = planFriendshipTags(draft(plannable), preflight);
+      plan = planner.plan(draft(plannable));
       args = writeArgs(plan, config, sheetId, width, height);
     }
     if (!fits(args))
@@ -850,7 +849,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       values: withMergeCells(grid.values, cells, cell => cell.written),
       entered: withMergeCells(grid.entered, cells, cell => cell.written as EnteredCell) });
     const expected = predict(plan.cells);
-    const projected = projectPreviewSheet(workbookBytes(expected.values, live.retrievedAt), 'private', live.retrievedAt);
+    const projected = projectPreviewSheet(workbookBytes(expected.values, live.retrievedAt, live.sheetId), 'private', live.retrievedAt);
     const survivor = projected.contacts.find(contact => contact.id === plan.survivor);
     requireValue(survivor && (plan.business ? survivor.business : !isBusiness(survivor)),
       'The merge would change the surviving contact’s business classification. Nothing was written.', 'invalid_merge');
@@ -905,22 +904,31 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { state: 'saved', message: 'Saved to Sheet and read back.', household: shown(saved) };
   }
 
-  // Only a confirmed write with matching read-back gets an Undo.
-  const contactMethodGeneration = crypto.randomUUID();
-  async function addContactMethod(body: unknown) {
-    const add = contactMethodAdd(body);
-    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown; generation?: unknown };
-    requireValue(target.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
+  function requireContactTarget(body: unknown) {
+    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
+    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
       'The helper is connected to a different Sheet.', 'wrong_target');
-    if (target.generation !== contactMethodGeneration) return { state: 'conflict', notWritten: true, contact: null,
-      message: 'The Sheet helper restarted. Refresh this page before trying again.' };
-    const { values, sheetId } = await read(checkedGridId);
+  }
+
+  // Adds an email or phone number to one person; only a confirmed write with matching read-back gets an Undo.
+  async function addContactMethod(body: unknown) {
+    requireContactTarget(body);
+    const target = body as { selectedGridId?: unknown };
+    const gridId = target.selectedGridId;
+    requireValue(typeof gridId === 'number' && Number.isSafeInteger(gridId) && gridId >= 0 && gridId === checkedGridId,
+      'The helper is connected to a different Sheet tab.', 'wrong_target');
+    const add = contactMethodAdd(body);
+    const { values, sheetId } = await read(gridId).catch(error => {
+      if (errorCode(error) === 'sheet_grid_changed')
+        throw new CollectionError('wrong_target', 'The helper is connected to a different Sheet tab.');
+      throw error;
+    });
     const plan = planContactMethodAdd(add, values, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
     if (plan.kind === 'unchanged') return { state: 'saved', message: contactMethodReadbackMessage(add, plan.current), contact: plan.current };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
-    const after = currentMethods(selected, add.contactId);
+    const after = currentMethods(selected, add.contactId, plan.row);
     if (!after) return { state: 'conflict', message: declined ??
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
     if (declined === GWSCLI_WRITE_APPROVAL) return { state: 'conflict', message: declined, contact: after };
@@ -934,9 +942,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   async function createContact(body: unknown) {
-    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
-    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
-      'The helper is connected to a different Sheet.', 'wrong_target');
+    requireContactTarget(body);
     const live = await read(checkedGridId, true);
     const plan = planCreateContact(body, live.values, exactGrid(live).entered, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message };
@@ -994,7 +1000,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       // Unreadable tags do not affect alias topology or the exact cells guarded by undoPlan.
       const aliasBytes = entry.kind === 'tags' && tags >= 0
         ? workbookBytes(selected.values.map((row, index) => index === 0 ? row :
-          row.map((cell, column) => column === tags ? '' : cell)), selected.retrievedAt)
+          row.map((cell, column) => column === tags ? '' : cell)), selected.retrievedAt, selected.sheetId)
         : selected.bytes;
       const aliases = projectPreviewSheet(aliasBytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
       const currentTargets = new Map(aliases.map(({ id, targetId }) => [id, targetId]));
@@ -1094,7 +1100,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       // Christian status in new rows goes only where the page already carries private status.
       const rows = [...createdRows.values()].map(row => faithPage !== html || name === 'triage.html' ? row :
         Object.fromEntries(Object.entries(row).filter(([field]) => field !== 'christianStatus')));
-      bytes = Buffer.from(withHelperUI(withCreatedContacts(faithPage, rows), contactMethodGeneration));
+      bytes = Buffer.from(withHelperUI(withCreatedContacts(faithPage, rows)));
     }
     const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
       'text/html; charset=utf-8';
@@ -1139,8 +1145,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method === 'GET' && req.url === '/v1/status') {
       send(200, { kind: 'heartbeat-triage-sync', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
-        writes: canWrite, syncedAt, ...(sameOrigin ? { contactMethodGeneration } : {}),
-        ...(sameOrigin && aliasRevision ? { aliasRevision, mergedIds } : {}) });
+        writes: canWrite, syncedAt, ...(sameOrigin && aliasRevision ? { aliasRevision, mergedIds } : {}) });
       return;
     }
     // Owner edits are made only on the helper's own pages, never by another origin.
