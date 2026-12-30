@@ -17,6 +17,8 @@ record exclusions and identity-only counts.
 
 Each inferred Messages date is evaluated against its original capture window;
 combining batches does not make an otherwise unsupported date eligible.
+If two captures contain the same message data, a capture that supports its
+date can supply the evidence, and the message still counts only once.
 Independently verified dates can still count within the requested report window.
 
 Cards rank dated, deduplicated direct observations linked to saved people:

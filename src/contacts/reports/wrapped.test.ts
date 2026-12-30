@@ -172,6 +172,27 @@ test('contacts:wrapped keeps inferred-date eligibility tied to the original batc
   }
 });
 
+test('contacts:wrapped counts an equivalent repeated message once when either capture supports its date', async t => {
+  for (const order of [[0, 1], [1, 0]]) {
+    await t.test(`tied retrieval times, input order ${order.join(',')}`, async t => {
+      const { report } = await wrapped(t, f => {
+        const threads = [{ id: 'ada', kind: 'direct', phones: [ADA] }];
+        const rows: Row[] = [['ada', 'repeated', '2026-02-20']];
+        const captures = [
+          { start: '2026-03-01T00:00:00Z', end: '2026-04-01T00:00:00Z' },
+          { start: '2026-02-01T00:00:00Z', end: '2026-03-05T00:00:00Z' }
+        ];
+        captures.forEach((period, index) => fs.writeFileSync(f.files[index],
+          JSON.stringify(batch('2026-05-01T00:00:00Z', period, threads, rows))));
+        return ['--as-of', '2026-05-01T00:00:00Z', ...order.flatMap(index => ['--observations', f.files[index]])];
+      });
+      const { records, uniqueDirect, overlappingBatches, conflictingBatches } = report.coverage.messages;
+      assert.deepEqual([records, uniqueDirect, overlappingBatches, conflictingBatches], [1, 1, 1, 0]);
+      assert.deepEqual(report.window.observedMonths, ['2026-02']);
+    });
+  }
+});
+
 test('contacts:wrapped does not rank header-only Gmail joined by a chart name', async t => {
   const { report } = await wrapped(t, f => {
     const gmail = JSON.parse(fs.readFileSync(f.gmail, 'utf8'));
