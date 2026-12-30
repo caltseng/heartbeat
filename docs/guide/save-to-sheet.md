@@ -38,14 +38,11 @@ It restarts on failure. Find `sheet-helper.log` in
   choose **Add Christian column**. Heartbeat rechecks and widens the grid
   within the configured range.
 - The sidebar counts unsaved changes. Confirmed non-starts retry on reconnect.
-  If Heartbeat warns that rows moved during a write or that a write may have
-  happened, check the Sheet and `triage-sync-receipts.jsonl` before choosing
-  **Retry**. A moved row can leave a change on the wrong contact.
+  If rows or columns moved during a write or Undo, or a write may have happened,
+  check the Sheet and `triage-sync-receipts.jsonl` before **Retry**: a change can
+  hit the wrong contact. **Undo not confirmed** never retries.
 - **Recent saves** lists writes. **Undo** restores unchanged cells. After undoing
-  a tag or Christian status save, reload the page to see the change. If rows or
-  columns move while undoing, the save shows **Undo not confirmed**: check the
-  Sheet and `triage-sync-receipts.jsonl`, since another contact's cell may have
-  been overwritten. Heartbeat doesn't retry that Undo.
+  a tag or Christian status save, reload the page to see the change.
 - After interrupted household saves, **Check status** and review the Sheet.
   **Acknowledge** only dismisses the warning. Review existing households before
   choosing **Apply draft**.
