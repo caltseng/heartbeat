@@ -140,7 +140,8 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
       graph.gmailDirect?.correspondents ?? new Set(), input.gmail.observations, gmailMailboxKey(graph.gmailDirect?.mailboxConflicts));
     gmail.rows = input.gmail.observations.length;
     for (const row of input.gmail.observations) {
-      const key = JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []]);
+      const key = row.providerMessageId ? `gmail:${row.providerMessageId}` :
+        JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? [], row.providerThreadId]);
       if (seen.has(key)) { gmail.duplicates++; continue; }
       seen.add(key);
       const date = localDate(row.timestamp, timeZone);
