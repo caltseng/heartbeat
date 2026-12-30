@@ -301,8 +301,9 @@ async function saveHouseholdDraft(applying){
    householdCurrent.replaceChildren(el('small','In your Sheet'),...(result.household?householdText(result.household):[]));
    householdCurrent.hidden=!result.household;
    householdMoves.replaceChildren(...householdConflict.moves.map(move=>
-    el('li','Move '+memberName(move.contactId)+' from '+(move.householdName||'an unnamed household'))));
-   householdMoves.hidden=!householdConflict.moves.length;
+    el('li','Move '+memberName(move.contactId)+' from '+(move.householdName||'an unnamed household'))),
+    ...(result.unassigned??[]).map(id=>el('li',memberName(id)+' no longer belongs to another household.')));
+   householdMoves.hidden=!householdMoves.childElementCount;
    householdReview.hidden=false;householdSave.hidden=true;
    householdApply.hidden=!result.household&&body.householdId!==null;
    householdStatus.textContent='';

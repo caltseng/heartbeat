@@ -136,7 +136,7 @@ export const plainHousehold = (household: Household): Household =>
   ({ id: household.id, name: household.name, notes: household.notes, members: household.members });
 
 type HouseholdPlan =
-  | { kind: 'conflict'; message: string; current: Household | null; moves?: HouseholdMove[] }
+  | { kind: 'conflict'; message: string; current: Household | null; moves?: HouseholdMove[]; unassigned?: string[] }
   | { kind: 'unchanged'; household: Household }
   | { kind: 'write'; householdId: string; addSheet: { sheetId: number; title: string } | null; cells: SavedCell[];
     desired: Household; aliasTargets: ReadonlyMap<string, string> };
@@ -201,9 +201,13 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
     }
     if (source) moves.push({ contactId, householdId: source.id, householdName: source.name });
   }
-  if (moves.some(move => !edit.reviewedMoves?.some(reviewed => reviewed.contactId === move.contactId &&
+  const reviewedMoves = edit.reviewedMoves ?? [];
+  if (moves.length !== reviewedMoves.length || moves.some(move => !reviewedMoves.some(reviewed => reviewed.contactId === move.contactId &&
     reviewed.householdId === move.householdId && reviewed.householdName === move.householdName))) {
-    return { kind: 'conflict', message: 'Review the people who would move from another household.', current: current && plainHousehold(current), moves };
+    const unassigned = reviewedMoves.map(reviewed => reviewed.contactId)
+      .filter(id => !current?.members.includes(id) && !moves.some(move => move.contactId === id));
+    return { kind: 'conflict', message: reviewedMoves.length ? 'A household assignment changed. Review the current assignments.'
+      : 'Review the people who would move from another household.', current: current && plainHousehold(current), moves, unassigned };
   }
   const cells: SavedCell[] = [];
   const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string | null, headerName: string,

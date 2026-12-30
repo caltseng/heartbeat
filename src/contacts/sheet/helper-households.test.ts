@@ -370,6 +370,12 @@ test('stale household drafts and unreviewed moves do not write, even on repeated
   const movedAgain = await save({ ...reapplied, reviewedMoves: move.moves });
   assert.equal(movedAgain.notWritten, true);
   assert.deepEqual(movedAgain.moves, [{ contactId: 'contact-c', householdId: 'hh-three', householdName: 'Fixture Three' }]);
+  values[3][7] = '';
+  const unassigned = await save({ ...reapplied, reviewedMoves: movedAgain.moves });
+  assert.equal(unassigned.notWritten, true);
+  assert.deepEqual(unassigned.unassigned, ['contact-c']);
+  assert.deepEqual(unassigned.moves, []);
+  values[3][7] = 'hh-three';
   assert.equal(sheet.writes.length, 0);
   [values[1], values[3]] = [values[3], values[1]];
   [households[1], households[3]] = [households[3], households[1]];

@@ -919,7 +919,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows, openingContact: form?.openingContact });
     if (plan.kind === 'conflict')
       return { state: 'conflict', notWritten: true, message: plan.message, household: plan.current && shown(plan.current),
-        ...(plan.moves ? { moves: plan.moves } : {}) };
+        ...(plan.moves ? { moves: plan.moves } : {}), ...(plan.unassigned?.length ? { unassigned: plan.unassigned } : {}) };
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', household: plan.household };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', household: null };
     const sheetIds = { selected: sheetId, households: plan.addSheet?.sheetId ?? table?.sheetId };
