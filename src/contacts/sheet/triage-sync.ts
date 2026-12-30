@@ -362,6 +362,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const origins = new Set(['null', ...(config.allowedOrigins ?? [])]);
   const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
   let edits = dependencies.edits ?? null;
+  let listenerGeneration = 0;
   const mergeLog = openMergeLog(config.receiptFile, config.spreadsheetId, config.selectedTab);
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
@@ -1161,9 +1162,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       }
       if (req.method !== 'POST') { send(404, { error: 'not_found' }); return; }
       const importing = url.pathname === EDIT_STORE_IMPORT_PATH;
+      const generation = listenerGeneration;
       readBody(importing ? EDIT_STORE_MAX_IMPORT_BYTES : 2 * EDIT_STORE_MAX_VALUE_BYTES + 4096, body => {
-        // Closing the listener releases the port before existing request bodies finish.
-        if (!server.listening) { send(503, { error: 'edit_failed' }); return; }
+        // A closing listener can release its port and restart before old request bodies finish.
+        if (!server.listening || generation !== listenerGeneration) { send(503, { error: 'edit_failed' }); return; }
         try {
           const value = body as Record<string, unknown>;
           requireValue(value !== null && typeof value === 'object', 'Invalid edit.', 'invalid_changes');
@@ -1288,6 +1290,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       };
       const onListening = () => {
         server.off('error', onError);
+        listenerGeneration++;
         try {
           // The fixed loopback listener owns the journal; compact only after winning the bind.
           if (!dependencies.edits && config.editStoreFile) edits = openEditStore(config.editStoreFile);

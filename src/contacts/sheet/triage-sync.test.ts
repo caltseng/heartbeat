@@ -749,7 +749,7 @@ test('failed journal initialization releases the helper listener', async t => {
   assert.equal(helper.server.listening, true);
 });
 
-test('a request that finishes during helper shutdown cannot append to the journal', async t => {
+test('a request that finishes after helper restart cannot append to the journal', async t => {
   const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-shutdown-synthetic-'), 'edits.jsonl');
   const helper = fakeSheet({ editStoreFile }).helper;
   const port = await helper.listen();
@@ -767,9 +767,10 @@ test('a request that finishes during helper shutdown cannot append to the journa
   req.flushHeaders();
   await Promise.race([received, response]);
   const closed = helper.close();
+  await helper.listen();
   req.end(payload);
   assert.equal(await response, 503);
-  await closed;
+  await Promise.all([closed, helper.close()]);
   assert.equal(fs.readFileSync(editStoreFile, 'utf8'), '');
 });
 
