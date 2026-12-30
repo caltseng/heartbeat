@@ -319,27 +319,58 @@ function gmailParticipants(owner: Iterable<string>, keyOf = gmailMailbox) {
   };
 }
 
-function gmailCorrespondentLookup(correspondents: ReadonlySet<string>, keyOf: (address: string) => string) {
-  const addresses = gmailAddressIndex(correspondents, keyOf);
-  return (address: string) => correspondents.has(address) ? address : addresses.get(keyOf(address)) ?? address;
-}
-
-function gmailExactCorrespondents(visible: readonly string[], correspondents: ReadonlySet<string>, resolve: (address: string) => string) {
-  const exact = visible.filter(address => correspondents.has(address)).sort();
-  if (exact.length || !visible.length) return exact;
-  const fallback = resolve(visible[0]);
-  return correspondents.has(fallback) ? [fallback] : [];
+function gmailCorrespondentLookup(correspondents: ReadonlySet<string>, keyOf: (address: string) => string,
+  participants: ReturnType<typeof gmailParticipants>, rows: readonly GmailRow[]) {
+  const addresses = new Map<string, string[]>();
+  for (const address of correspondents) {
+    const key = keyOf(address);
+    const aliases = addresses.get(key);
+    if (aliases) aliases.push(address);
+    else addresses.set(key, [address]);
+  }
+  const byThread = new Map<string, string[] | null>();
+  const threadKey = (row: GmailRow, address: string) => JSON.stringify([row.providerThreadId, keyOf(address)]);
+  for (const row of rows) {
+    if (!row.providerThreadId || row.direction !== 'sent' || row.timestamp === null ||
+      row.from === null || !participants.isOwner(row.from)) continue;
+    const { visible, count } = participants.roster(row);
+    if (count !== 1 || !visible.length) continue;
+    const people = visible.filter(address => correspondents.has(address)).sort();
+    if (!people.length) continue;
+    const key = threadKey(row, people[0]), previous = byThread.get(key);
+    if (previous === undefined) byThread.set(key, people);
+    else if (previous && (previous.length !== people.length || previous.some((address, i) => address !== people[i])))
+      byThread.set(key, null);
+  }
+  const fallback = (row: GmailRow, address: string) => {
+    const matching = row.providerThreadId && byThread.get(threadKey(row, address));
+    if (matching) return matching;
+    const aliases = addresses.get(keyOf(address));
+    return aliases?.length === 1 ? aliases : [];
+  };
+  return {
+    addresses,
+    direct(row: GmailRow, visible: readonly string[]) {
+      const exact = visible.filter(address => correspondents.has(address)).sort();
+      return exact.length || !visible.length ? exact : fallback(row, visible[0]);
+    },
+    shared(row: GmailRow, address: string) {
+      if (correspondents.has(address)) return address;
+      const matches = fallback(row, address);
+      return matches.length === 1 ? matches[0] : address;
+    }
+  };
 }
 
 const gmailThreadKey = (people: readonly string[], direct: boolean) => `gmail-thread|${JSON.stringify([people, direct])}`;
 
 function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string> | undefined,
-  correspondents: ReadonlySet<string>, keyOf = gmailMailbox) {
+  correspondents: ReadonlySet<string>, rows: readonly GmailRow[], keyOf = gmailMailbox) {
   const participants = gmailParticipants(owner, keyOf);
-  const resolve = gmailCorrespondentLookup(correspondents, keyOf);
+  const resolve = gmailCorrespondentLookup(correspondents, keyOf, participants, rows);
   return (row: GmailRow) => {
     const { visible, count } = participants.roster(row);
-    const people = count === 1 ? gmailExactCorrespondents(visible, correspondents, resolve) : [];
+    const people = count === 1 ? resolve.direct(row, visible) : [];
     return { count, chat: row.direction !== 'unknown' && row.from !== null &&
       (row.direction !== 'sent' || participants.isOwner(row.from)) && people.length ?
       chats?.get(gmailThreadKey(people, true)) : undefined };
@@ -355,23 +386,23 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [],
   const sent = eligible.filter(row => row.direction === 'sent');
   const owner = new Set([...(gmail.account === null ? [] : [gmail.account]), ...ownerAddresses,
     ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
-  const { isOwner, roster } = gmailParticipants(owner, keyOf);
+  const participants = gmailParticipants(owner, keyOf);
+  const { isOwner, roster } = participants;
   const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !isOwner(a)));
-  const resolve = gmailCorrespondentLookup(correspondents, keyOf);
+  const resolve = gmailCorrespondentLookup(correspondents, keyOf, participants, sent);
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
-    .filter((address): address is string => address !== null && !isOwner(address) && !correspondents.has(resolve(address)))
+    .filter((address): address is string => address !== null && !isOwner(address) && !resolve.addresses.has(keyOf(address)))
     .map(keyOf));
   const threads = new Map<string, { key: string; people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
     if (row.timestamp === null || row.from === null) continue;
     const { visible, count } = roster(row);
-    const others = [...new Set(visible.map(resolve))].sort();
     const direct = count === 1;
-    const matches = others.filter(a => correspondents.has(a));
-    const people = direct ? gmailExactCorrespondents(visible, correspondents, resolve) : matches;
+    const others = direct ? resolve.direct(row, visible) : [...new Set(visible.map(address => resolve.shared(row, address)))].sort();
+    const people = direct ? others : others.filter(a => correspondents.has(a));
     if (!people.length) continue;
     // Mailbox equivalence determines directness, not whether different saved address rosters can be merged.
-    const key = gmailThreadKey(direct ? people : others, direct), found = threads.get(key);
+    const key = gmailThreadKey(others, direct), found = threads.get(key);
     if (found) {
       found.dates.add(row.timestamp);
       if (row.timestamp > found.latest) found.latest = row.timestamp;
