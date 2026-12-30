@@ -169,6 +169,30 @@ test('Wrapped counts alias replies but not mail with an additional known blind r
   assert.doesNotMatch(JSON.stringify(report), /blind@example\.invalid/);
 });
 
+test('Wrapped agrees with the graph on mailbox conflicts inherited from reviewed Sheet aliases', () => {
+  const owner = 'owner@example.invalid', asOf = '2026-06-01T00:00:00Z';
+  const visible = 'ada.fixture@gmail.com', blind = 'adafixture+old@googlemail.com';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${visible}\n` +
+    `Bo Fixture,bo@example.invalid\nBo Former,${blind}\n`), 'synthetic', asOf);
+  const [ada, bo, former] = snapshot.contacts;
+  snapshot.contacts = [{ ...ada, idKind: 'provider' }, { ...bo, idKind: 'provider' }];
+  snapshot.sheet = { spreadsheetId: 'fixture', selectedTab: 'People', retrievedAt: asOf, asOf,
+    households: {}, identityFingerprint: 'fixture', friendshipTagsColumn: false,
+    aliases: [{ id: former.id, sourceKey: former.sourceKey, personId: former.personId, displayName: former.displayName,
+      addresses: former.addresses, targetId: bo.id }] };
+  const sent = { direction: 'sent' as const, from: owner, to: [visible], cc: [] as string[] };
+  const gmail: GmailSource = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: asOf,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+      { ...sent, timestamp: '2026-03-01T12:00:00Z' },
+      { ...sent, timestamp: '2026-03-02T12:00:00Z', bcc: [blind] }
+    ] };
+  const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
+  const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, muse: [], timeZone: 'UTC', buildAt: asOf });
+  const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
+  assert.deepEqual(graph.chats.filter(chat => chat.platform === 'gmail').map(chat => chat.kind).sort(), ['one-to-one', 'shared-email']);
+  assert.deepEqual(report.coverage.gmail, { rows: 2, inWindow: 2, outsideWindow: 0, direct: 1, shared: 1, unlinked: 0, duplicates: 0 });
+});
+
 test('contacts:wrapped does not rank header-only Gmail joined by a chart name', async t => {
   const { report } = await wrapped(t, f => {
     const gmail = JSON.parse(fs.readFileSync(f.gmail, 'utf8'));

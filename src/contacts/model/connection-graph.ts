@@ -166,7 +166,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(),
-    gmailDirect: { owner: new Set<string>(), correspondents: new Set<string>(), chats: new Map<string, string>() },
+    gmailDirect: { owner: new Set<string>(), correspondents: new Set<string>(), chats: new Map<string, string>(), keyOf: gmailMailboxKey() },
     linkEvidence, reviewAccounts, reviewNameAccounts: new Map<string, string | null>(), reviewNativeSlots: new Map<string, string | null>(),
         reviewCaptureAccounts: new Map<string, string | null>(),
     linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
@@ -1414,7 +1414,8 @@ function collectGmailEntries(context: ConnectionContext) {
       .filter((address): address is string => address !== null))]
       .filter(address => ownMailboxes?.has(mailboxKey(address)) || context.mergedOwner && contactFor('email', address) === context.mergedOwner ||
         selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
-    const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact], gmailMailboxKey(contacts));
+    context.gmailDirect.keyOf = gmailMailboxKey(contacts);
+    const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact], context.gmailDirect.keyOf);
     // Addresses no saved contact names take their Google name: Contacts, the latest header display name, then Other contacts.
     const googleNames = gmailAddressNames(gmail, gmailNames);
     context.addressNames = new Map([...googleNames].map(([address, found]) => [address, found.name]));
@@ -1533,7 +1534,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       comparableName(lookup('email', address)?.displayName) === ownerName);
     return gmailPeople(context.gmail, [...context.selfLinks?.ownerAddresses ?? [], ...namedOwners], address => address);
   })();
-  const gmailOwner = gmailParticipants(context.gmailDirect.owner, gmailMailboxKey(contacts));
+  const gmailOwner = gmailParticipants(context.gmailDirect.owner, context.gmailDirect.keyOf);
   const literalOwnerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...literalGmail?.owner ?? []];
   const literalOwner = { emails: new Set(literalOwnerAddresses.map(emailKey)), phones: ownerPhones, keyOfEmail: emailKey };
   const people = peopleLinks?.people ?? [];

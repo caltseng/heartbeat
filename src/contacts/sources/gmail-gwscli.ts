@@ -830,7 +830,8 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
       const direction = sent ? 'sent' : from === null ? 'unknown' : 'received';
       const evidence = labelIds.includes('SENT') ? 'SENT label' : from === account ? 'sender is the owner-confirmed account' :
         from === null ? null : 'no SENT label; sender is not the owner-confirmed account';
-      const row: GmailRow = { timestamp, direction, from, to, cc, bcc, providerMessageId: id, providerThreadId: threadId,
+      const row: GmailRow = { timestamp, direction, from, to, cc,
+        ...(message.bccRecipients !== undefined ? { bcc } : {}), providerMessageId: id, providerThreadId: threadId,
         providerHistoryId: historyId, internalDate, labelIds, directionEvidence: evidence === null ? [] : [evidence],
         ...(names.size ? { headerNames: [...names.values()] } : {}), headerNameSource: GWSCLI_NAME_PROVENANCE };
       if (observations.has(id)) { duplicates++; continue; }

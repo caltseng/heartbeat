@@ -4,7 +4,7 @@ import { localDate } from '../core/period.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { gmailDirectLookup, gmailMailboxKey } from '../model/connection-identity.ts';
+import { gmailDirectLookup } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { LineageCounter, messageLineage } from '../links/messages-observations.ts';
@@ -137,8 +137,7 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
   if (input.gmail) {
     const seen = new Set<string>();
     const lookup = gmailDirectLookup(graph.gmailDirect?.owner ?? [], graph.gmailDirect?.chats ?? new Map(),
-      graph.gmailDirect?.correspondents ?? new Set(),
-      gmailMailboxKey(input.snapshot.contacts));
+      graph.gmailDirect?.correspondents ?? new Set(), graph.gmailDirect?.keyOf);
     gmail.rows = input.gmail.observations.length;
     for (const row of input.gmail.observations) {
       const key = JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []]);

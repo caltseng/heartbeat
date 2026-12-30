@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
+import { fakeGmail } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { retrieveGmailMetadata } from './gmail-gwscli.ts';
 
 // Synthetic shape of a saved native Gmail copy: provider message/thread IDs, SENT label and From/To/Date headers only.
 const owner = 'owner@example.invalid';
@@ -95,12 +97,17 @@ test('native Gmail retains blind recipients from repeated messages and partial c
   const message = sent('m1', 't1', 'Ada Fixture <ada@example.invalid>', '2026-11-01T10:00:00Z');
   const bcc = { name: 'Bcc', value: 'Blind Fixture <blind@example.invalid>' };
   const partial = { ...message, message: { ...message.message, payload: { headers: [bcc] } } };
-  fs.writeFileSync(older, JSON.stringify(snapshot('synthetic', '2026-11-20T00:00:00.000Z', [
+  fs.writeFileSync(older, JSON.stringify(snapshot('private', '2026-11-20T00:00:00.000Z', [
     message, partial,
     { ...message, message: { ...message.message, id: 'm2', payload: { headers: [...message.message.payload.headers, bcc] } } }
   ])));
-  fs.writeFileSync(newer, JSON.stringify(snapshot('synthetic', '2026-11-25T00:00:00.000Z', [message])));
-  const { gmail } = readGmailSnapshots([older, newer], 'synthetic');
+  fs.writeFileSync(newer, JSON.stringify(snapshot('private', '2026-11-25T00:00:00.000Z', [message])));
+  const fake = fakeGmail([{ id: 't1', messages: [{ id: 'm1', date: '2026-11-01T10:00:00Z',
+    sender: owner, toRecipients: ['ada@example.invalid'], labelIds: ['SENT'] }] }]);
+  const { file } = retrieveGmailMetadata({ account: owner, start: '2026-11-01', end: '2026-11-26',
+    maxCalls: 10, maxMinutes: 1, output: fs.mkdtempSync(path.join(folder, 'gws-')) },
+  { execute: fake.execute, now: () => Date.parse('2026-11-27T00:00:00Z') });
+  const { gmail } = readGmailSnapshots([older, newer, file], 'private');
   assert.deepEqual(gmail.observations.map(row => row.bcc), [['blind@example.invalid'], ['blind@example.invalid']]);
   const graph = connectionModel({ observations: null, gmail, timeZone: 'UTC', buildAt: '2026-11-25T00:00:00Z' });
   assert.deepEqual(graph.chats.filter(chat => chat.platform === 'gmail').map(chat => [chat.kind, chat.members.length]),

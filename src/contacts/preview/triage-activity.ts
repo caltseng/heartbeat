@@ -5,7 +5,7 @@ import { observedActivityDay } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
-import { gmailDirectLookup, gmailMailboxKey, memberChatActivity } from '../model/connection-identity.ts';
+import { gmailDirectLookup, memberChatActivity } from '../model/connection-identity.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true; exactName?: true }
@@ -161,7 +161,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel, obser
   }
   const mail = graph.gmailDirect;
   if (gmail && mail) {
-    const direct = gmailDirectLookup(mail.owner, mail.chats, mail.correspondents, gmailMailboxKey(snapshot.contacts));
+    const direct = gmailDirectLookup(mail.owner, mail.chats, mail.correspondents, mail.keyOf);
     for (const row of gmail.observations) {
       if (row.direction !== 'sent' || row.timestamp === null || Date.parse(row.timestamp) > buildInstant) continue;
       const { chat } = direct(row);
