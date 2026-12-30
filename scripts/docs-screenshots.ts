@@ -1508,7 +1508,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     ...narrow.map(shot => shotAt(shot, 390, 844))];
 }
 
-async function captureHelper(output: string) {
+async function captureHelper(output: string, contactRetryOnly = false) {
   const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
   const maya = snapshot.contacts.find(contact => contact.id === 'c-maya');
   if (!maya) throw new Error('Missing fictional photo owner');
@@ -1594,7 +1594,7 @@ async function captureHelper(output: string) {
         break;
       }
       case 'GET /v1/status':
-        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true,
+        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet',         selectedTab: 'Contacts', writes: true,
           ...mergeState() })); break;
       case 'POST /v1/sheet-merges/review':
         req.resume(); res.end(json({ state: 'ready', reviewed: 'a'.repeat(64), rows: [2, 16], names: ['Maya Rivera', 'Maya Rivera'],
@@ -1651,6 +1651,67 @@ async function captureHelper(output: string) {
         if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
       })()`
     });
+    const contactRetryShots = ([width, height]: number[]) => {
+      return [
+        ...[true, false].map(present => shot('people.html', present ? 'contact-retry-present' : 'contact-retry-different', width, height, `
+          const maya=window.heartbeatWorkspace.people.find(person=>person.id==='c-maya');
+          maya.contact=null;
+          $('.contact-select[data-person="c-maya"]').click();
+          const area=$('#contact-inspector .app-contact'), entered='new.maya@example.invalid';
+          const current=${json(present ? 'new.maya@example.invalid' : 'different.maya@example.invalid')};
+          const originalFetch=window.fetch.bind(window);
+          let calls=0,statusRefreshed=false;
+          window.fetch=async(url,options)=>{
+            if(url==='/v1/status'){
+              const response=await originalFetch(url,options);
+              statusRefreshed=true;
+              return response;
+            }
+            if(url!=='/v1/contact-methods')return originalFetch(url,options);
+            const body=JSON.parse(options.body);
+            if(body.contactId!=='c-maya'||body.spreadsheetId!=='example-sheet'||body.selectedTab!=='Contacts'||
+              body.email!==entered||body.before.emails.length||body.before.phones.length)
+              throw Error('Unexpected contact request');
+            if(++calls===1)return Promise.reject(new TypeError('Synthetic lost response'));
+            if(calls!==2)throw Error('Unexpected automatic retry');
+            return Promise.resolve(Response.json({state:'conflict',notWritten:true,contact:{emails:[current],phones:[]},
+              message:${json(present ? 'This contact info is already in your Sheet.' :
+                'Your Sheet does not contain all the contact info you entered. Review what is shown before trying again.')}}));
+          };
+          await wait('.app-contact-add');
+          window.dispatchEvent(new Event('focus'));
+          await until(()=>statusRefreshed,'helper status refresh');
+          $('.contact-select[data-person="c-daniel"]').click();
+          $('.contact-select[data-person="c-maya"]').click();
+          (await wait('.app-contact-add')).click();
+          const form=area.querySelector('form'),save=form.querySelector('[type=submit]');
+          form.elements.email.value=entered;
+          save.click();
+          await until(()=>calls===1&&!save.disabled,'lost response');
+          save.focus();
+          save.click();
+          const status=await until(()=>area.querySelector('.app-contact-status')?.textContent?.includes(${json(
+            present ? 'already in your Sheet' : 'does not contain all the contact info')})&&
+            area.querySelector('.app-contact-status'),'retry status');
+          if(area.querySelector('.ci-value')?.textContent!==current||
+            area.querySelector('.app-contact-undo,.app-contact-form')||document.activeElement!==status)
+            throw Error('The retry must show the verified read-back without offering a save or Undo');
+          status.scrollIntoView({block:'nearest'});`)),
+        shot('people.html', 'contact-postal-only', width, height, `
+          const maya=window.heartbeatWorkspace.people.find(person=>person.id==='c-maya');
+          maya.contact=window.heartbeatContactInfo.unpack([[],['10 Example Lane, Example City']]);
+          $('.contact-select[data-person="c-maya"]').click();
+          const address=await wait('#contact-inspector .ci-postal summary');
+          address.click();
+          const add=await wait('#contact-inspector .app-contact-add');
+          if(add.closest('.app-contact').querySelector('.ci-empty'))throw Error('Postal address should remain visible');
+          address.scrollIntoView({block:'nearest'});`)
+      ];
+    };
+    if (contactRetryOnly) {
+      await capture([[1440, 900], [390, 844]].flatMap(contactRetryShots), output);
+      return;
+    }
     const wrongPhotoShot = (width: number, height: number) =>
       shot('people.html', 'wrong-photo', width, height, `
         const select=doc=>[...doc.querySelectorAll('.contact-select')].find(row=>row.dataset.person==='c-maya').click();
@@ -2087,14 +2148,17 @@ export async function main() {
   const sourcesReview = args[0] === '--sources-review-polish';
   const quickTag = args[0] === '--quick-tag-polish';
   const contactInfo = args[0] === '--contact-info-polish';
-  const outputArgs = polish || sourcesReview || quickTag || contactInfo ? args.slice(1) : args;
-  if ((polish || sourcesReview || quickTag || contactInfo || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
-    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --workspace-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish] --output <directory>');
+  const contactRetry = args[0] === '--contact-retry-polish';
+  const focused = polish || sourcesReview || quickTag || contactInfo || contactRetry;
+  const outputArgs = focused ? args.slice(1) : args;
+  if ((focused || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --workspace-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish | --contact-retry-polish] --output <directory>');
   }
   const defaultOutput = path.join(REPO_ROOT, 'docs', 'assets', 'screenshots');
   const output = path.resolve(outputArgs[1] ?? defaultOutput);
   const includeReview = !polish && !!outputArgs.length && path.relative(defaultOutput, output) !== '';
   fs.mkdirSync(output, { recursive: true });
+  if (contactRetry) return captureHelper(output, true);
   const captureReview = () => withFictionalPreview(preview => capture(sourcesReviewShots(preview), output), true);
   if (sourcesReview) return captureReview();
   if (quickTag) {

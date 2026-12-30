@@ -283,7 +283,8 @@ function redrawContact(area,person){
 // People with no saved email or phone can add one here; it goes to the Sheet through the helper, is read back and can be undone.
 function contactAdd(area,person){
  contactAreas.set(area,person);
- const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&person?.taggable&&area.querySelector('.ci-empty');
+ const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&person?.taggable&&
+  !person.contact?.methods.some(method=>method.type==='email'||method.type==='phone');
  // Status refreshes (window focus, read-back) keep an open form or a running save for the same person.
  if(ok&&old?.dataset.key===person.key)return;
  old?.remove();
@@ -301,20 +302,32 @@ function contactAdd(area,person){
  cancel.onclick=()=>{form.hidden=true;add.hidden=false;form.reset();status.textContent='';add.focus();};
  form.onsubmit=async event=>{
   event.preventDefault();
+  if(save.disabled)return;
   const email=form.elements.email.value.trim(),phone=form.elements.phone.value.trim();
   if(!email&&!phone){status.textContent='Enter an email or a phone number.';form.elements.email.focus();return;}
   const prior=person.contact,list=type=>(prior?.methods??[]).filter(method=>method.type===type).map(method=>method.value);
+  const startedWithFocus=wrap.contains(document.activeElement);
   save.disabled=cancel.disabled=true;status.textContent='Saving to your Sheet…';
   try{
    const result=await helperCall('/v1/contact-methods',{kind:'contact-method-add',contactId:person.id,
     spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,selectedGridId:data.sheet.gridId,
     ...(email?{email}:{}),...(phone?{phone}:{}),before:{emails:list('email'),phones:list('phone')}});
-   if(result.state!=='saved'||!result.contact){status.textContent=result.message;save.disabled=cancel.disabled=false;return;}
+   if(!result.contact||(result.state!=='saved'&&result.state!=='conflict')){
+    status.textContent=result.message;save.disabled=cancel.disabled=false;return;
+   }
    // Read-back lists from the Sheet; phone targets keep digits and a leading +.
    const tel=v=>{const t=(v.trim()[0]==='+'?'+':'')+v.replace(/\\D/g,'');return t.length-(t[0]==='+')<3?null:t;};
    person.contact=window.heartbeatContactInfo.unpack([[...result.contact.emails.map(v=>[0,v,v.trim()]),
     ...result.contact.phones.map(v=>[1,v,tel(v)])],prior?.postal??[]]);
-   if(redrawContact(area,person)&&result.saveId)contactSaved(area,person,prior,result.saveId,result.message);
+   const restoreFocus=wrap.contains(document.activeElement)||
+    (startedWithFocus&&wrap.isConnected&&document.activeElement===document.body);
+   if(redrawContact(area,person)){
+    if(result.state==='saved'&&result.saveId)contactSaved(area,person,prior,result.saveId,result.message);
+    else{
+     area.append(status);status.textContent=result.message;
+     if(restoreFocus){status.tabIndex=-1;status.focus();}
+    }
+   }
   }catch(error){
    status.textContent=error.code==='wrong_target'?'The helper is connected to a different Sheet or tab. Open an updated page before adding contact info.':error.message;
    save.disabled=cancel.disabled=false;

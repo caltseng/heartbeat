@@ -58,6 +58,15 @@ export function readMethods(header: unknown[], row: unknown[], kind: keyof typeo
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 const shown = (methods: NonNullable<ReturnType<typeof readMethods>>) => methods.map(method => method.value);
+const sameMethod = (kind: keyof typeof CONTACT_METHOD_COLUMNS, a: string, b: string) =>
+  kind === 'email' ? a.toLowerCase() === b.toLowerCase() : a.replace(/\D/g, '') === b.replace(/\D/g, '');
+
+export function contactMethodReadbackMessage({ email, phone }: ContactMethodAdd, current: ContactMethods) {
+  const present = (!email || current.emails.some(value => sameMethod('email', value, email))) &&
+    (!phone || current.phones.some(value => sameMethod('phone', value, phone)));
+  return present ? 'This contact info is already in your Sheet.' :
+    'Your Sheet does not contain all the contact info you entered. Review what is shown before trying again.';
+}
 
 function matchingRows(contacts: unknown[][], idColumn: number, contactId: string): number[] {
   return contacts.flatMap((cells, index) => index > 0 && cells[idColumn] === contactId ? [index] : []);
@@ -96,15 +105,13 @@ export function planContactMethodAdd(add: ContactMethodAdd, contacts: unknown[][
     message: 'This person\u2019s contact info in the Sheet is not in the expected format. Edit it in the Sheet.' };
   const current = { emails: shown(lists.email), phones: shown(lists.phone) };
   if (!sameList(current.emails, add.before.emails) || !sameList(current.phones, add.before.phones))
-    return { kind: 'conflict', message: 'The Sheet changed since this panel loaded. Reload before adding.', current };
+    return { kind: 'conflict', message: contactMethodReadbackMessage(add, current), current };
   const cells: SavedCell[] = [], key = { column: idColumn, header: 'Contact ID', value: add.contactId };
   const desired = { emails: [...current.emails], phones: [...current.phones] };
   for (const [kind, value] of [['email', add.email], ['phone', add.phone]] as const) {
     if (!value) continue;
     const list = lists[kind], target = kind === 'email' ? desired.emails : desired.phones;
-    const same = (other: string) => kind === 'email' ? other.toLowerCase() === value.toLowerCase() :
-      other.replace(/\D/g, '') === value.replace(/\D/g, '');
-    if (target.some(same)) continue;
+    if (target.some(other => sameMethod(kind, other, value))) continue;
     requireValue(list.length < MAX_METHODS, 'This person already has the most contact methods the Sheet can hold.', 'invalid_contact');
     target.push(value);
     const field = CONTACT_METHOD_COLUMNS[kind], readable = readableSheet(header);

@@ -178,9 +178,15 @@ test('the side panel adds contact info through the helper with read-back and Und
     ['[{"label":"","value":"ben@example.invalid"}]', '[{"label":"","value":"+1 555 010 0002"}]']);
   assert.equal(sheet.receipts[0].kind, 'helper-cell-write', 'prior values are recorded before writing');
 
-  const stale = await call('POST', '/v1/contact-methods', body);
-  assert.equal(stale.body.state, 'conflict', 'an add made against an older view is never written');
-  assert.deepEqual(stale.body.contact, { emails: ['ben@example.invalid'], phones: ['+1 555 010 0002'] });
+  // Retry without using the first response, as a panel that lost the reply would.
+  const stale = await call('POST', '/v1/contact-methods', { ...body, email: 'BEN@example.invalid', phone: '+1 (555) 010-0002' });
+  const contact = { emails: ['ben@example.invalid'], phones: ['+1 555 010 0002'] };
+  assert.deepEqual(stale.body, { state: 'conflict', notWritten: true, contact,
+    message: 'This contact info is already in your Sheet.' });
+  const different = await call('POST', '/v1/contact-methods', { ...body, phone: '+1 555 010 0010' });
+  assert.deepEqual(different.body, { state: 'conflict', notWritten: true, contact,
+    message: 'Your Sheet does not contain all the contact info you entered. Review what is shown before trying again.' });
+  assert.equal(sheet.receipts.filter(entry => entry.kind === 'helper-cell-write').length, 1);
   const invalid = await call('POST', '/v1/contact-methods', { ...body, email: 'nope', phone: undefined });
   assert.deepEqual([invalid.status, invalid.body.error], [400, 'invalid_contact']);
   assert.match(invalid.body.message, /email/);
@@ -189,6 +195,31 @@ test('the side panel adds contact info through the helper with read-back and Und
   assert.deepEqual([save.id, save.kind, save.summary, save.undoable], [saved.body.saveId, 'contact', 'Contact info for Ben Fixture', true]);
   assert.deepEqual((await call('POST', '/v1/saves/undo', { id: save.id })).body, { state: 'saved', message: 'Undone and read back.' });
   assert.deepEqual(sheet.tab.values[2].slice(3, 5), ['[]', '[]']);
+});
+
+test('a declined write with matching read-back does not create a contact save or Undo', async t => {
+  const sheet = fakeSheet(() => { throw new Error('synthetic unconfirmed update'); });
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
+  const response = await call('POST', '/v1/contact-methods', addRequest);
+
+  assert.deepEqual(response.body, { state: 'conflict', message: 'This contact info is already in your Sheet.',
+    contact: { emails: ['ben@example.invalid'], phones: [] } });
+  assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
+});
+
+test('a write that requires approval returns current values and the approval instructions', async t => {
+  const approval = 'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.';
+  const sheet = fakeSheet(values => { values[2][3] = '[]'; throw new Error(approval); });
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
+  const response = await call('POST', '/v1/contact-methods', addRequest);
+  assert.deepEqual(response.body, { state: 'conflict', message: approval, contact: nothing() });
+  assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
 });
 
 test('contact info Add refuses a stale Sheet or tab and duplicate contact IDs without writing', async t => {

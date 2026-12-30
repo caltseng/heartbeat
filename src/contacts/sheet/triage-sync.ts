@@ -24,7 +24,7 @@ import { createdRowUnchanged, planCreateContact } from './helper-create-contact.
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
-import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
+import { contactMethodAdd, contactMethodReadbackMessage, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
 import type { Notice } from '../core/gwscli-notice.ts';
 import { readGwscli, type GwscliReadLimits } from '../core/gwscli-read.ts';
 
@@ -82,6 +82,8 @@ export function executeGwscli(executable: string, args: string[], limits: Gwscli
   return readGwscli(executable, args, limits, { message: 'Official gwscli call failed.', code: 'gwscli_failed' }, notice);
 }
 
+const GWSCLI_WRITE_APPROVAL = 'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.';
+
 // Writes never prompt: gwscli gets no input, so a write it would ask about fails instead of waiting in a terminal. The owner
 // chooses Always allow once in gwscli; every outcome is then read back and reported in the page.
 async function writeGwscli(executable: string, args: string[]): Promise<void> {
@@ -95,7 +97,7 @@ async function writeGwscli(executable: string, args: string[]): Promise<void> {
     child.once('close', resolve);
   });
   requireValue(status === 0, /approv|allow|consent|confirm/i.test(stderr) ?
-    'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.' :
+    GWSCLI_WRITE_APPROVAL :
     'gwscli did not confirm the write.', 'gwscli_not_sent');
 }
 
@@ -908,7 +910,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       'The helper is connected to a different Sheet.', 'wrong_target');
   }
 
-  // Adds an email or phone number to one person; returns the read-back lists and the save to undo.
+  // Adds an email or phone number to one person; only a confirmed write with matching read-back gets an Undo.
   async function addContactMethod(body: unknown) {
     requireContactTarget(body);
     const target = body as { selectedGridId?: unknown };
@@ -923,15 +925,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     });
     const plan = planContactMethodAdd(add, values, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
-    if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', contact: plan.current };
+    if (plan.kind === 'unchanged') return { state: 'saved', message: contactMethodReadbackMessage(add, plan.current), contact: plan.current };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
     const after = currentMethods(selected, add.contactId, plan.row);
     if (!after) return { state: 'conflict', message: declined ??
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
-    if (!applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
+    if (declined === GWSCLI_WRITE_APPROVAL) return { state: 'conflict', message: declined, contact: after };
+    if (declined !== null || !applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
       after.phones.join('\n') !== plan.desired.phones.join('\n'))
-      return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
+      return { state: 'conflict', message: contactMethodReadbackMessage(add, after),
         contact: after };
     const save = saves.add({ at: now(), kind: 'contact', summary: `Contact info for ${plan.name}`, cells: plan.cells,
       sheetIds: { selected: sheetId } });
