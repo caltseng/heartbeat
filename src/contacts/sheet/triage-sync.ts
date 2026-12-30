@@ -24,7 +24,7 @@ import { createdRowUnchanged, planCreateContact } from './helper-create-contact.
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
-import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
+import { contactMethodAdd, contactMethodReadbackMessage, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
 import type { Notice } from '../core/gwscli-notice.ts';
 import { readGwscli, type GwscliReadLimits } from '../core/gwscli-read.ts';
 
@@ -906,10 +906,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   // Adds an email or phone number to one person; returns the read-back lists and the save to undo.
   async function addContactMethod(body: unknown) {
     const add = contactMethodAdd(body);
+    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown };
+    requireValue(target.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
+      'The helper is connected to a different Sheet.', 'wrong_target');
     const { values, sheetId } = await read(checkedGridId);
     const plan = planContactMethodAdd(add, values, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
-    if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', contact: plan.current };
+    if (plan.kind === 'unchanged') return { state: 'saved', message: contactMethodReadbackMessage(add, plan.current), contact: plan.current };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
     const after = currentMethods(selected, add.contactId);
@@ -917,7 +920,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
     if (!applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
       after.phones.join('\n') !== plan.desired.phones.join('\n'))
-      return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
+      return { state: 'conflict', message: contactMethodReadbackMessage(add, after),
         contact: after };
     const save = saves.add({ at: now(), kind: 'contact', summary: `Contact info for ${plan.name}`, cells: plan.cells,
       sheetIds: { selected: sheetId } });

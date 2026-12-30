@@ -160,9 +160,15 @@ test('the side panel adds contact info through the helper with read-back and Und
   t.after(() => sheet.helper.close());
   const call = (method: string, urlPath: string, value?: unknown, origin = `http://127.0.0.1:${port}`) =>
     api(port, method, urlPath, value, origin);
-  const body = { kind: 'contact-method-add', contactId: 'contact-b', email: 'ben@example.invalid', phone: '+1 555 010 0002',
-    before: nothing() };
+  const body = { kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, contactId: 'contact-b',
+    email: 'ben@example.invalid', phone: '+1 555 010 0002', before: nothing() };
   assert.equal((await call('POST', '/v1/contact-methods', body, 'null')).status, 403, 'other origins cannot add contact info');
+  for (const wrongTarget of [{ spreadsheetId: 'other-sheet' }, { selectedTab: 'Other tab' }]) {
+    const wrong = await call('POST', '/v1/contact-methods', { ...body, ...wrongTarget });
+    assert.equal(wrong.body.error, 'wrong_target');
+    assert.equal(wrong.body.contact, undefined, 'a different target cannot expose contact info');
+  }
+  assert.equal(sheet.receipts.length, 0);
 
   const saved = await call('POST', '/v1/contact-methods', body);
   assert.equal(saved.status, 200);
@@ -172,9 +178,15 @@ test('the side panel adds contact info through the helper with read-back and Und
     ['[{"label":"","value":"ben@example.invalid"}]', '[{"label":"","value":"+1 555 010 0002"}]']);
   assert.equal(sheet.receipts[0].kind, 'helper-cell-write', 'prior values are recorded before writing');
 
-  const stale = await call('POST', '/v1/contact-methods', body);
-  assert.equal(stale.body.state, 'conflict', 'an add made against an older view is never written');
-  assert.deepEqual(stale.body.contact, { emails: ['ben@example.invalid'], phones: ['+1 555 010 0002'] });
+  // Retry without using the first response, as a panel that lost the reply would.
+  const stale = await call('POST', '/v1/contact-methods', { ...body, email: 'BEN@example.invalid', phone: '+1 (555) 010-0002' });
+  const contact = { emails: ['ben@example.invalid'], phones: ['+1 555 010 0002'] };
+  assert.deepEqual(stale.body, { state: 'conflict', notWritten: true, contact,
+    message: 'This contact info is already in your Sheet.' });
+  const different = await call('POST', '/v1/contact-methods', { ...body, phone: '+1 555 010 0010' });
+  assert.deepEqual(different.body, { state: 'conflict', notWritten: true, contact,
+    message: 'Your Sheet does not contain all the contact info you entered. Review what is shown before trying again.' });
+  assert.equal(sheet.receipts.filter(entry => entry.kind === 'helper-cell-write').length, 1);
   const invalid = await call('POST', '/v1/contact-methods', { ...body, email: 'nope', phone: undefined });
   assert.deepEqual([invalid.status, invalid.body.error], [400, 'invalid_contact']);
   assert.match(invalid.body.message, /email/);
@@ -193,7 +205,8 @@ test('contact info saves reject merged rows before writing and cannot confirm a 
   sheet.tab.values[0].push(MERGED_INTO_COLUMN);
   sheet.tab.values[2][marker] = 'contact-a';
   const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
-  const body = { kind: 'contact-method-add', contactId: 'contact-b', email: 'ben@example.invalid', before: nothing() };
+  const body = { kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, contactId: 'contact-b',
+    email: 'ben@example.invalid', before: nothing() };
   const blocked = await call('POST', '/v1/contact-methods', body);
   assert.deepEqual([blocked.body.state, blocked.body.notWritten, blocked.body.contact], ['conflict', true, null]);
   assert.match(blocked.body.message, /surviving contact/);

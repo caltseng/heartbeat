@@ -88,7 +88,11 @@ Hints never assign tags/faith. Cards show portraits, group chats,
 related tags and Sheet status.
 
 **Contact info** (Quick tag, side panel): Sheet emails/phones, postal under
-**Address**; helper **Add**, undoable.
+**Address**. On helper pages, **Add** is available when there is no email or
+phone number, even when a postal address is saved. An Add that finds newer Sheet
+values shows them in the panel and says whether the requested info is already
+there. It does not overwrite a different edit or offer Undo for an unconfirmed
+write. Confirmed writes can still be undone.
 
 ## Saved People identity source and per-build review
 
