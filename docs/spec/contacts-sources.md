@@ -150,9 +150,8 @@ versus the full people and old plans, and runs left. Approve `--seed-from`
 separately: empty sibling folder, unchanged predecessors verified by digest.
 Exit 2 lists unfinished work. Never retry `omittedContent`, including via Takeout.
 
-Repeat `--gmail` with ledgers or their parent folder. Merge by message ID,
-keeping what each copy knows; copies that disagree on a message's thread, date,
-direction or sender stop with `snapshot_conflict`. Losing threads, names or latest date against saved
+Repeat `--gmail` with ledgers or their parent folder. Merge by message ID;
+conflicting facts fail. Losing threads, names or latest date against saved
 inputs, `--gmail-previous` or `gmail-coverage.json` fails unless `--gmail-remove`.
 Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or the
 account as sender means sent; other senders mean received. Exclude drafts and
