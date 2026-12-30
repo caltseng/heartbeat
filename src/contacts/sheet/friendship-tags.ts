@@ -54,9 +54,7 @@ const trimTrailingBlanks = (cells: string[]) => {
   return cells.slice(0, end);
 };
 
-// Locates tag cells by stable person ID in either a selected preview Sheet snapshot (Contact ID) or the synthetic managed
-// people table (person_id), after the existing projection has validated every other field.
-function tagTable(bytes: Buffer): TagTable {
+function tagSheet(bytes: Buffer) {
   requireValue(bytes.length <= MAX_BYTES, 'Sheet snapshot exceeds the 10 MB limit.');
   const value = decodeJSON(bytes, 'Sheet snapshot');
   requireValue(value && typeof value === 'object' && ['private', 'synthetic'].includes(value.dataClass), 'Invalid Sheet snapshot.');
@@ -72,6 +70,14 @@ function tagTable(bytes: Buffer): TagTable {
     tab = PEOPLE_TAB; idColumn = 'person_id'; nameColumn = 'display_name';
   }
   const values = (value.tabs as { title: string; values: unknown[][] }[]).find(row => row.title === tab).values;
+  return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, nameColumn,
+    businesses, values, inputDigest: hash(bytes),
+    retrievedAt: typeof value.retrievedAt === 'string' ? new Date(value.retrievedAt).toISOString() : null };
+}
+
+// Locate writable cells by stable ID after the Sheet projection has validated the snapshot.
+function tagTable(sheet: ReturnType<typeof tagSheet>): TagTable {
+  const { dataClass, spreadsheetId, tab, idColumn, nameColumn, businesses, values, inputDigest, retrievedAt } = sheet;
   const headers = values[0];
   const readable = idColumn === 'Contact ID' && readableSheet(headers);
   const legacyFaith = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
@@ -91,10 +97,10 @@ function tagTable(bytes: Buffer): TagTable {
       statusCell, legacyUnknown: sheetFaith('', cells[legacyFaith]) === 'not_sure',
       business: businesses.has(id) });
   });
-  return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes), idIndex, readable,
+  return { dataClass, spreadsheetId, tab, idColumn, inputDigest, idIndex, readable,
     tagColumn: tagIndex < 0 ? null : tagIndex, statusColumn: statusIndex < 0 ? null : statusIndex,
     headerCount: headers.length, headerRow: headers.map(cellText),
-    retrievedAt: typeof value.retrievedAt === 'string' ? new Date(value.retrievedAt).toISOString() : null, rows, extraCells };
+    retrievedAt, rows, extraCells };
 }
 
 function requireSameTarget(value: Record<string, unknown>, table: TagTable, label: string) {
@@ -125,7 +131,28 @@ function statusChange(value: unknown, version: number) {
 // Turns private triage drafts into exact cell updates. Rows are located by stable ID in the supplied snapshot,
 // which may be a fresher read than the one drafted against, but every draft's "before" must still equal the Sheet value.
 function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan & Partial<ColumnPlan<typeof FRIENDSHIP_TAGS_COLUMN>> {
-  const table = tagTable(sheetBytes);
+  return planTagChanges(changesBytes, tagTable(tagSheet(sheetBytes)));
+}
+
+export function prepareFriendshipTagPlanner(sheetBytes: Buffer) {
+  const sheet = tagSheet(sheetBytes);
+  let prepared: { table: TagTable } | { error: unknown } | undefined;
+  return {
+    sheetInputDigest: sheet.inputDigest,
+    isBusiness: (id: string) => sheet.businesses.has(id),
+    plan(changesBytes: Buffer) {
+      // Keep writable-cell validation at planning time, even when other cards need no plan.
+      if (!prepared) {
+        try { prepared = { table: tagTable(sheet) }; }
+        catch (error) { prepared = { error }; }
+      }
+      if ('error' in prepared) throw prepared.error;
+      return planTagChanges(changesBytes, prepared.table);
+    },
+  };
+}
+
+function planTagChanges(changesBytes: Buffer, table: TagTable): TagPlan & Partial<ColumnPlan<typeof FRIENDSHIP_TAGS_COLUMN>> {
   requireValue(changesBytes.length <= MAX_BYTES, 'Tag changes exceed the 10 MB limit.');
   const value = decodeJSON(changesBytes, 'Friendship tag changes');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'spreadsheetId', 'selectedTab', 'idColumn', 'sheetInputDigest', 'lastEditedAt',
@@ -223,7 +250,7 @@ function inheritedTags(value: unknown, after: string[]): string[] {
 }
 
 function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Buffer) {
-  const table = tagTable(sheetBytes);
+  const table = tagTable(tagSheet(sheetBytes));
   requireValue(plan !== null && typeof plan === 'object' && 'kind' in plan && plan.kind === PLAN_KIND &&
     'schemaVersion' in plan && (plan.schemaVersion === 1 || plan.schemaVersion === 2 || plan.schemaVersion === 3) &&
     'sheetInputDigest' in plan && isDigest(plan.sheetInputDigest) &&

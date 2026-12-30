@@ -15,7 +15,7 @@ import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
   EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
-import { planFriendshipTags, friendshipTagReadback, sameTags, columnName } from './friendship-tags.ts';
+import { prepareFriendshipTagPlanner, type planFriendshipTags, friendshipTagReadback, sameTags, columnName } from './friendship-tags.ts';
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
   type HelperSecrets } from './helper-auth.ts';
@@ -471,11 +471,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const changes = changeSet(body, config);
     // Effective values alone cannot distinguish a formula from the cell the suggestion wrote.
     const exactStatus = changes.some(change => change.christianStatus?.expectedTags !== undefined);
-    let first: Awaited<ReturnType<typeof read>>, businesses: Set<string>;
+    let first: Awaited<ReturnType<typeof read>>, planner: ReturnType<typeof prepareFriendshipTagPlanner>;
     try {
       first = await read(checkedGridId, exactStatus);
-      businesses = new Set(projectPreviewSheet(first.bytes, 'private', first.retrievedAt).contacts
-        .filter(contact => contact.business).map(contact => contact.id));
+      planner = prepareFriendshipTagPlanner(first.bytes);
     }
     catch (error) {
       if (errorCode(error) === 'sheet_grid_changed') return changes.map(c => ({ contactId: c.contactId,
@@ -485,18 +484,18 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return changes.map(c => ({ contactId: c.contactId, state: 'retry', notWritten: true,
         message: 'The Sheet could not be read; retrying.' }));
     }
-    const { bytes: preflight, sheetId, width, height, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
+    const { sheetId, width, height, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
     const rows = currentRows(values, first.entered), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
-      idColumn: 'Contact ID', sheetInputDigest: hash(preflight), lastEditedAt: null, changes: list }));
+      idColumn: 'Contact ID', sheetInputDigest: planner.sheetInputDigest, lastEditedAt: null, changes: list }));
     for (const change of changes) {
       const row = rows.get(change.contactId);
       if (!row) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', message: 'This contact is no longer in the Sheet.' });
         continue;
       }
-      if (businesses.has(change.contactId) && !change.notBusiness) {
+      if (planner.isBusiness(change.contactId) && !change.notBusiness) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', businessBlocked: true,
           message: BUSINESS_CONFLICT_MESSAGE });
         continue;
@@ -546,7 +545,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         results.set(c.contactId, { contactId: c.contactId, state: 'saved', observedAt, message: 'Saved to Sheet.' });
         continue;
       }
-      try { planFriendshipTags(draft([c]), preflight); plannable.push(c); }
+      try { planner.plan(draft([c])); plannable.push(c); }
       catch (error) {
         results.set(c.contactId, { contactId: c.contactId, state: 'conflict', current: currentOf(row), message:
           errorCode(error) === 'friendship_tags_conflict' ? 'The Sheet changed since this draft.' : 'This change cannot be planned.' });
@@ -565,7 +564,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         message, ...(columnApproval ? { columnApproval } : {}) });
       return done();
     };
-    let plan = planFriendshipTags(draft(plannable), preflight);
+    let plan = planner.plan(draft(plannable));
     if (plannedWidth(plan) > config.range.columns)
       return notWritten('Widen the configured Sheet range to make room for the new column, then restart the helper. Nothing was written.');
     let args = writeArgs(plan, config, sheetId, width, height);
@@ -576,7 +575,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       for (const c of plannable.splice(Math.ceil(plannable.length / 2))) {
         results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', notWritten: true, message: 'Queued for the next Sheet batch.' });
       }
-      plan = planFriendshipTags(draft(plannable), preflight);
+      plan = planner.plan(draft(plannable));
       args = writeArgs(plan, config, sheetId, width, height);
     }
     if (!fits(args))
