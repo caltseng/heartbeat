@@ -375,6 +375,17 @@ test('a CSV-only refresh accepts the gate report without covered sources', async
   assert.ok(f.targets.every(target => fs.existsSync(path.join(target, 'dashboard.html'))));
 });
 
+test('a refresh rechecks Gmail coverage that changed after the build', async t => {
+  const f = fixture(t), configFile = f.configFile();
+  const published = path.join(f.targets[1], 'gmail-coverage.json');
+  const coverage = '{"schemaVersion":2,"kind":"heartbeat-gmail-coverage","merged":{"threads":1,"messages":1,"namedAddresses":0,"latestActivity":null}}';
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser: async () => {
+    fs.writeFileSync(published, coverage);
+  } }), { code: 'gmail_coverage_dropped' });
+  assert.equal(fs.readFileSync(published, 'utf8'), coverage);
+  assert.ok(f.targets.every(target => !fs.existsSync(path.join(target, 'dashboard.html'))));
+});
+
 test('private refresh rejects a changed built renderer even with a matching CSP hash', async t => {
   const f = fixture(t), now = '2026-12-02T00:00:00.000Z';
   const muse = f.write('muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',

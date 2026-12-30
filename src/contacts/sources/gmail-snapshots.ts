@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { CollectionError, decodeJSON, hash, isDigest, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
@@ -173,9 +172,9 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
 }
 
 // The Gmail summary a previous build saved: its contact-import.json, or the gmail-coverage.json the refresh publishes.
-function readPreviousGmailCoverage(file: string, originals: readonly GmailSource[] = []) {
+function readPreviousGmailCoverage(file: string, originals: readonly GmailSource[] = []): GmailCoverageSummary {
   const manifest = decodeJSON(readPrivateFile(file, 64 * 1024 * 1024, 'Choose the previous build\'s bounded contact-import.json.'),
-    'Previous build manifest') as { kind?: unknown; schemaVersion?: unknown; merged?: unknown; gmail?: { inputDigest?: unknown;
+    'Previous build manifest') as { kind?: unknown; merged?: unknown; gmail?: { inputDigest?: unknown;
       coverageComparison?: { merged?: unknown; snapshots?: { inputDigest?: unknown }[] } } } | null;
   const merged = manifest?.kind === GMAIL_COVERAGE_KIND ? manifest.merged : manifest?.gmail?.coverageComparison?.merged;
   requireValue(merged !== undefined, 'The previous build has no Gmail coverage summary; pass its Gmail file as another --gmail instead.',
@@ -190,35 +189,32 @@ function readPreviousGmailCoverage(file: string, originals: readonly GmailSource
   'Invalid previous Gmail coverage summary.', 'gmail_previous_invalid');
   const floor = merged as unknown as GmailCoverageSummary;
   const published = manifest?.kind === GMAIL_COVERAGE_KIND;
-  const saved = { floor, legacyPublished: published && manifest.schemaVersion === 1, replaced: null as GmailCoverageSummary | null };
   const copies = manifest?.gmail?.coverageComparison?.snapshots;
-  if (published || !Array.isArray(copies) || !copies.length) return saved;
+  if (published || !Array.isArray(copies) || !copies.length) return floor;
   const byDigest = new Map(originals.map(source => [source.inputDigest, source]));
   const verified: GmailSource[] = [];
   for (const copy of copies) {
     const digest = copy?.inputDigest;
-    if (!isDigest(digest)) return saved;
+    if (!isDigest(digest)) return floor;
     const source = byDigest.get(digest);
-    if (!source) return saved;
+    if (!source) return floor;
     verified.push(source);
     byDigest.delete(digest);
   }
-  if (verified.every(hasConfirmedGmailAccount) || snapshotDigest(verified) !== manifest.gmail.inputDigest) return saved;
+  if (verified.every(hasConfirmedGmailAccount) || snapshotDigest(verified) !== manifest.gmail.inputDigest) return floor;
   // Replay the historical merge only to prove the old summary; its rows never enter the activity projection.
   const legacy = summarizeCoverage(verified.length === 1 ? verified[0] :
     { ...verified[0], observations: mergeSnapshotRows(verified).observations });
   if (!Object.entries(legacy).every(([key, value]) => !(key in floor) || floor[key as keyof GmailCoverageSummary] === value))
-    return saved;
-  return { ...saved, floor: gmailCoverageSummary(verified.length === 1 ? verified[0] : mergeGmailSources(verified)), replaced: floor };
+    return floor;
+  return gmailCoverageSummary(verified.length === 1 ? verified[0] : mergeGmailSources(verified));
 }
 
 function previousGmailFloors(previousFile: string | undefined, publishedFiles: readonly string[],
   originals: readonly GmailSource[] | undefined) {
   const previous = previousFile === undefined ? null : readPreviousGmailCoverage(path.resolve(previousFile), originals);
-  const published = publishedFiles.map(file => readPreviousGmailCoverage(file))
-    .filter(({ legacyPublished, floor }) => !legacyPublished || !isDeepStrictEqual(floor, previous?.replaced))
-    .map(({ floor }) => floor);
-  return { previous: previous?.floor ?? published.shift() ?? null, published };
+  const published = publishedFiles.map(file => readPreviousGmailCoverage(file));
+  return { previous: previous ?? published.shift() ?? null, published };
 }
 
 function parseGmailRemoval(value: string): GmailRemoval {
@@ -277,6 +273,13 @@ function requireGmailKept(previous: GmailCoverageSummary | null, removals: reado
   requireNoGmailLoss(NO_GMAIL, [...(previous ? [previous] : []), ...published], removals);
 }
 
+function requirePublishedGmailKept(candidate: string | undefined, floors: readonly string[],
+  removals: readonly GmailRemoval[] = []) {
+  if (!floors.length) return;
+  requireNoGmailLoss(candidate === undefined ? NO_GMAIL : readPreviousGmailCoverage(candidate),
+    floors.map(file => readPreviousGmailCoverage(file)), removals);
+}
+
 const gmailCoverageFile = (merged: GmailCoverageSummary) => ({ schemaVersion: 2, kind: GMAIL_COVERAGE_KIND, merged });
 
 function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
@@ -295,5 +298,5 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
 }
 
 export { gmailSnapshotFiles, gmailCoverageSummary, mergeGmailSources, previousGmailFloors, parseGmailRemoval,
-  gmailCoverageComparison, requireGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
+  gmailCoverageComparison, requireGmailKept, requirePublishedGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
 export type { GmailRemoval };

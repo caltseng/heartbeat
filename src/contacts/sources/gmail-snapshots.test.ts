@@ -186,7 +186,8 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
           gmailRemovals }).gmailComparison.previous;
       const dropped = (error: unknown) => errorCode(error) === 'gmail_coverage_dropped';
       assert.deepEqual(compare(previousFile), imported.gmailComparison.merged);
-      assert.deepEqual(compare(previousFile, undefined, [legacyFloor]), imported.gmailComparison.merged);
+      assert.throws(() => compare(previousFile, undefined, [legacyFloor]), dropped,
+        'matching summaries do not prove the published floor came from the replayed inputs');
       const unrelated = { ...imported.gmailComparison.merged, threads: 2 };
       const published = (schemaVersion: number) => write(`unrelated-${schemaVersion}`,
         { schemaVersion, kind: 'heartbeat-gmail-coverage', merged: unrelated });

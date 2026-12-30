@@ -11,6 +11,7 @@ import { runArchives } from '../protected/run-request.ts';
 import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/refresh-sheet.ts';
+import { GMAIL_COVERAGE_FILE, requirePublishedGmailKept } from '../sources/gmail-snapshots.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
@@ -487,6 +488,8 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         requireValue((!native || Date.now() < Date.parse(native.retention.expiresAt)) &&
           (!savedNative?.expiresAt || Date.now() < Date.parse(savedNative.expiresAt)),
           'Protected retention expired; no further target will be updated.', 'protected_retention_expired');
+        requirePublishedGmailKept(verified[GMAIL_COVERAGE_FILE] ? path.join(preview, GMAIL_COVERAGE_FILE) : undefined,
+          refreshGmailFloors(config), config.recipe.gmailRemovals);
         requireUnusedEvidence(readUnusedEvidence(path.join(preview, COVERAGE_LEDGER), 'private'),
           coverageBaselines().map(file => readUnusedEvidence(file, 'private')));
       } }, { build: preview, assets: files });

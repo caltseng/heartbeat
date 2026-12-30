@@ -154,8 +154,8 @@ by message ID; keep unconfirmed originals and their dates as evidence only.
 Threads, names, and activity recency cannot regress without `--gmail-remove`.
 For an inflated legacy floor, set `--gmail-previous` to the prior build's
 `contact-import.json` and include its original Gmail inputs. Only an exact
-digest match and coverage replay migrate that floor. Newer published floors
-take precedence.
+digest match and coverage replay migrate the manifest floor. Published floors
+remain enforced; use `--gmail-remove` for intended losses.
 Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or
 account sender means sent; otherwise received. Exclude drafts, out-of-window
 messages, and content.
