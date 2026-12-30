@@ -307,6 +307,7 @@ function contactAdd(area,person){
   save.disabled=cancel.disabled=true;status.textContent='Saving to your Sheet…';
   try{
    const result=await helperCall('/v1/contact-methods',{kind:'contact-method-add',contactId:person.id,
+    spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,selectedGridId:data.sheet.gridId,
     ...(email?{email}:{}),...(phone?{phone}:{}),before:{emails:list('email'),phones:list('phone')}});
    if(result.state!=='saved'||!result.contact){status.textContent=result.message;save.disabled=cancel.disabled=false;return;}
    // Read-back lists from the Sheet; phone targets keep digits and a leading +.
@@ -314,7 +315,10 @@ function contactAdd(area,person){
    person.contact=window.heartbeatContactInfo.unpack([[...result.contact.emails.map(v=>[0,v,v.trim()]),
     ...result.contact.phones.map(v=>[1,v,tel(v)])],prior?.postal??[]]);
    if(redrawContact(area,person)&&result.saveId)contactSaved(area,person,prior,result.saveId,result.message);
-  }catch(error){status.textContent=error.message;save.disabled=cancel.disabled=false;}
+  }catch(error){
+   status.textContent=error.code==='wrong_target'?'The helper is connected to a different Sheet or tab. Open an updated page before adding contact info.':error.message;
+   save.disabled=cancel.disabled=false;
+  }
  };
  wrap.append(add,form,status);area.append(wrap);
 }

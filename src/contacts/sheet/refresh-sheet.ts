@@ -21,7 +21,7 @@ interface RefreshRequest {
 type Execute = (args: string[], limits: GwscliReadLimits) => Buffer;
 type PublishDashboard = (options: ContactImportOptions) => void;
 const MAX_BYTES = 10 * 1024 * 1024;
-const GRID_FIELDS = ['sheets.properties.title', 'sheets.data.startRow', 'sheets.data.startColumn',
+const GRID_FIELDS = ['sheets.properties.title', 'sheets.properties.sheetId', 'sheets.data.startRow', 'sheets.data.startColumn',
   'sheets.data.rowData.values.effectiveValue.boolValue', 'sheets.data.rowData.values.effectiveValue.stringValue',
   'sheets.data.rowData.values.effectiveValue.numberValue', 'sheets.data.rowData.values.effectiveValue.errorValue.type',
   'sheets.data.rowData.values.formattedValue'];
@@ -78,7 +78,7 @@ function validateRequest(value: RefreshRequest) {
   });
 }
 
-function gridValues(response: unknown, table: ReturnType<typeof validateRequest>[number]): unknown[][] {
+function gridValues(response: unknown, table: ReturnType<typeof validateRequest>[number]) {
   const check: (condition: unknown, message: string) => asserts condition = (condition, message) =>
     requireValue(condition, message, 'sheet_response_invalid');
   const { fields, columns, rows, title } = table;
@@ -90,8 +90,10 @@ function gridValues(response: unknown, table: ReturnType<typeof validateRequest>
   const sheet: unknown = sheets[0];
   object(sheet, ['properties', 'data'], 'Sheet tab', check);
   const { properties, data } = sheet;
-  object(properties, ['title'], 'Sheet tab properties', check);
+  object(properties, ['title', 'sheetId'], 'Sheet tab properties', check);
   check(properties.title === title && Array.isArray(data) && data.length === 1, 'Returned Sheet tab or grid changed.');
+  const { sheetId } = properties;
+  check(typeof sheetId === 'number' && Number.isSafeInteger(sheetId) && sheetId >= 0, 'Returned Sheet tab has no valid grid ID.');
   const grid: unknown = data[0];
   object(grid, ['startRow', 'startColumn', 'rowData'], 'Sheet grid', check);
   const { startRow = 0, startColumn = 0, rowData } = grid;
@@ -131,7 +133,7 @@ function gridValues(response: unknown, table: ReturnType<typeof validateRequest>
   while (values.at(-1)?.length === 0) values.pop();
   check(values.length > 0 && values.length < rows && JSON.stringify(values[0]) === JSON.stringify(fields),
     'Returned fields/range changed or reached its row limit; no dashboard was published.');
-  return values;
+  return { values, sheetId };
 }
 
 export function readSheetRefreshRequest(requestFile: string) {
@@ -192,10 +194,10 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
         'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
     });
     for (const [index, table] of tables.entries()) {
-      const values = read(['sheets', 'get_spreadsheet', `--spreadsheetId=${original.sheet.spreadsheetId}`,
+      const live = read(['sheets', 'get_spreadsheet', `--spreadsheetId=${original.sheet.spreadsheetId}`,
         `--ranges=${table.qualifiedRange}`, '--includeGridData', ...GRID_FIELDS.map(field => `--fields=${field}`)],
       sheetReadFile(index + 1), raw => gridValues(decodeJSON(raw, 'CLI output'), table));
-      workbook.tabs.find((tab: Tab) => tab.title === table.title).values = values;
+      Object.assign(workbook.tabs.find((tab: Tab) => tab.title === table.title), live);
     }
     const verifiedAt = now();
     const retainedTabs = workbook.tabs.filter((tab: Tab) => !requiredTabs.includes(tab.title)).map((tab: Tab) => tab.title);

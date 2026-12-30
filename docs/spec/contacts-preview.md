@@ -76,37 +76,36 @@ null. Exit **2**: partial; **1**: no build. Retry in a fresh directory.
 
 ### Owner-operated Google connection and bounded export
 
-Official `gwscli` requires [bounded approval](contacts-manual-retrieval.md#per-source-routes).
-Owner consents; no credential access or sign-in workarounds. Confirm auth
-setup/logout/reset. Exports omit grids/comments; writes require direct approval,
-read-back and reconciliation.
+Use official `gwscli` with [bounded owner approval](contacts-manual-retrieval.md#per-source-routes).
+No credential access or sign-in workarounds. Confirm setup/logout/reset.
+Exports omit grids/comments; writes require approval, read-back and reconciliation.
 
 ## Friendship tags
 
-**Quick tag**: [shared drafts and Undo](contacts-identity-review.md#friendship-tags).
-Hints never assign tags/faith. Cards show portraits, group chats,
-related tags and Sheet status.
+[**Quick tag**](contacts-identity-review.md#friendship-tags) shares drafts and
+Undo. Hints never assign tags/faith. Cards show portraits, chats, tags and status.
 
-**Contact info** (Quick tag, side panel): Sheet emails/phones, postal under
-**Address**; helper **Add**, undoable.
+**Add contact info** requires the original Sheet and tab, not a same-name
+replacement, and a unique contact ID. If unverified, refresh and reopen.
+Confirmed saves support Undo.
 
 ## Saved People identity source and per-build review
 
-[`--google-people`](../../src/contacts/model/preview-identities.ts) reads saved
-connections, not CSV. Bind only unique exact emails or international phones.
-Never bind Messages IDs or group titles.
+[`--google-people`](../../src/contacts/model/preview-identities.ts) binds saved
+connections only by unique exact emails or international phones, never by
+Messages IDs or group titles. No CSV.
 
 **Link people** ranks direct activity, then observed days; GroupMe uses saved IDs.
-See [draft rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
-and [saved choices and the v3 upgrade](contacts-identity-review.md#saved-review-links-decisions).
+[Draft rules](contacts-identity-review.md#separate-offline-preview-candidate-review) ·
+[Saved choices and v3 upgrade](contacts-identity-review.md#saved-review-links-decisions).
 
-`candidate-links.json` proposes unmatched sent-to addresses for review:
+Review unmatched sent-to addresses:
 
 ```powershell
 npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
 ```
 
-CLI candidate approvals pin source bytes; distinguish zero observations from absent sources.
+Approvals pin source bytes. Zero observations ≠ absent sources.
 `--google-photos`: [bundle rules](contacts-sources.md#saved-google-photo-display)
 and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
 

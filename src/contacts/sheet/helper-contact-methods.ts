@@ -22,7 +22,7 @@ const EMAIL = /^[^\s@<>()[\],;:"]+@[^\s@<>()[\],;:"]+\.[^\s@<>()[\],;:"]+$/;
 export function contactMethodAdd(value: unknown): ContactMethodAdd {
   requireValue(!!value && typeof value === 'object' && !Array.isArray(value), 'Expected contact info to add.', 'invalid_contact');
   const v = value as Record<string, unknown>;
-  requireValue(Object.keys(v).every(key => ['kind', 'contactId', 'email', 'phone', 'before'].includes(key)) &&
+  requireValue(Object.keys(v).every(key => ['kind', 'contactId', 'spreadsheetId', 'selectedTab', 'selectedGridId', 'email', 'phone', 'before'].includes(key)) &&
     v.kind === 'contact-method-add', 'Expected contact info to add.', 'invalid_contact');
   requireValue(typeof v.contactId === 'string' && v.contactId.length > 0 && v.contactId.length <= 200 &&
     v.contactId === v.contactId.trim() && !controls.test(v.contactId), 'Invalid Contact ID.', 'invalid_contact');
@@ -59,11 +59,15 @@ export function readMethods(header: unknown[], row: unknown[], kind: keyof typeo
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 const shown = (methods: NonNullable<ReturnType<typeof readMethods>>) => methods.map(method => method.value);
 
-// One contact's saved emails and phone numbers as the panel lists them; null when the person or a list is not in the Sheet.
-export function currentMethods(contacts: unknown[][], contactId: string): ContactMethods | null {
+function matchingRows(contacts: unknown[][], idColumn: number, contactId: string): number[] {
+  return contacts.flatMap((cells, index) => index > 0 && cells[idColumn] === contactId ? [index] : []);
+}
+
+// Confirm the same row still belongs to exactly one contact before recording a save.
+export function currentMethods(contacts: unknown[][], contactId: string, row: number): ContactMethods | null {
   const header = contacts[0] ?? [], id = header.indexOf('Contact ID');
-  const row = id < 0 ? undefined : contacts.findIndex((cells, index) => index > 0 && cells[id] === contactId);
-  if (row === undefined || row < 1 || isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return null;
+  const matches = id < 0 ? [] : matchingRows(contacts, id, contactId);
+  if (matches.length !== 1 || matches[0] !== row || isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return null;
   const emails = readMethods(header, contacts[row], 'email');
   const phones = readMethods(header, contacts[row], 'phone');
   return emails && phones ? { emails: shown(emails), phones: shown(phones) } : null;
@@ -72,15 +76,18 @@ export function currentMethods(contacts: unknown[][], contactId: string): Contac
 type ContactMethodPlan =
   | { kind: 'conflict'; message: string; current: ContactMethods | null }
   | { kind: 'unchanged'; current: ContactMethods }
-  | { kind: 'write'; cells: SavedCell[]; desired: ContactMethods; name: string };
+  | { kind: 'write'; row: number; cells: SavedCell[]; desired: ContactMethods; name: string };
 
 export function planContactMethodAdd(add: ContactMethodAdd, contacts: unknown[][], contactRows: number): ContactMethodPlan {
   const header = contacts[0] ?? [], idColumn = header.indexOf('Contact ID');
   const columns = { email: header.indexOf(CONTACT_METHOD_COLUMNS.email), phone: header.indexOf(CONTACT_METHOD_COLUMNS.phone) };
   requireValue(idColumn >= 0 && columns.email >= 0 && columns.phone >= 0,
     'The Sheet tab needs Contact ID, Email addresses and Phone numbers columns.', 'invalid_contact');
-  const row = contacts.findIndex((cells, index) => index > 0 && cells[idColumn] === add.contactId);
-  if (row < 1) return { kind: 'conflict', message: 'This person is no longer in the Sheet.', current: null };
+  const matches = matchingRows(contacts, idColumn, add.contactId);
+  if (matches.length > 1) return { kind: 'conflict', current: null,
+    message: 'More than one row has this Contact ID. Check the Sheet before adding contact info.' };
+  const [row] = matches;
+  if (row === undefined) return { kind: 'conflict', message: 'This person is no longer in the Sheet.', current: null };
   if (isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return { kind: 'conflict',
     message: 'This row was merged. Refresh and reopen the surviving contact before adding contact info.', current: null };
   requireValue(row < contactRows, 'The Sheet range is too small for this person.', 'invalid_contact');
@@ -112,5 +119,5 @@ export function planContactMethodAdd(add: ContactMethodAdd, contacts: unknown[][
   }
   if (!cells.length) return { kind: 'unchanged', current };
   const nameColumn = header.indexOf('Name'), name = nameColumn < 0 ? '' : contacts[row][nameColumn];
-  return { kind: 'write', cells, desired, name: typeof name === 'string' && name.trim() ? name.trim() : 'A contact' };
+  return { kind: 'write', row, cells, desired, name: typeof name === 'string' && name.trim() ? name.trim() : 'A contact' };
 }

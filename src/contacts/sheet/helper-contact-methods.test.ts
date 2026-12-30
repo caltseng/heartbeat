@@ -5,7 +5,7 @@ import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts
 import { contactMethodAdd, planContactMethodAdd, readMethods, type ContactMethods } from './helper-contact-methods.ts';
 import { CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { planCreateContact } from './helper-create-contact.ts';
-import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
+import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 
@@ -19,6 +19,8 @@ const contacts = (): unknown[][] => [[...HEADERS],
   ['contact-c', 'Cy Fixture', '[]', 'not a list', '[]', '[]', '[4]', '']];
 const nothing = (): ContactMethods => ({ emails: [], phones: [] });
 const add = (value: Record<string, unknown>) => contactMethodAdd({ kind: 'contact-method-add', before: nothing(), ...value });
+const addRequest = { kind: 'contact-method-add', spreadsheetId: ID, selectedTab: TAB, selectedGridId: GRID,
+  contactId: 'contact-b', email: 'ben@example.invalid', before: nothing() };
 
 test('contact info to add is validated as one plain email or phone number with what the panel showed', () => {
   for (const bad of [{ contactId: 'contact-b' }, { contactId: 'contact-b', email: 'not an email' }, { contactId: 'contact-b', phone: 'call me' },
@@ -68,17 +70,21 @@ test('a new contact gets the Christian choice only when the Sheet already has th
 
 function fakeSheet(afterWrite?: (values: unknown[][]) => void, beforeRead?: () => void) {
   const tab = { sheetId: GRID, values: contacts() };
+  tab.values[3][3] = '[]';
   const grid = (values: unknown[][]) => [{ rowData: values.map(row => ({ values: row.map(cell =>
     cell === null || cell === '' ? {} : { effectiveValue: { stringValue: cell }, userEnteredValue: { stringValue: cell } }) })) }];
   const execute = (args: string[]) => {
-    parseGwscli(args);
+    const call = parseGwscli(args);
+    if (call.help) return Buffer.from(gwscliHelp(call.service, call.command));
     const fields = args.filter(arg => arg.startsWith('--fields='));
     assert.deepEqual(fields.slice(0, READ_FIELDS.length), READ_FIELDS.map(field => `--fields=${field}`));
     beforeRead?.();
     return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{
       properties: { title: TAB, sheetId: tab.sheetId, gridProperties: { columnCount: 26, rowCount: 1001 } }, data: grid(tab.values) }] } });
   };
+  let writes = 0;
   const write = async (args: string[]) => {
+    writes++;
     parseGwscli(args);
     for (const arg of args.slice(3)) {
       const { start: { rowIndex, columnIndex }, rows } = JSON.parse(arg.slice('--requests='.length)).updateCells;
@@ -96,7 +102,7 @@ function fakeSheet(afterWrite?: (values: unknown[][]) => void, beforeRead?: () =
   const receipts: Record<string, unknown>[] = [];
   const helper = createTriageSync(config, { execute, write, now: () => NOW, token: 'k'.repeat(43), port: 0,
     receipt: entry => { receipts.push(entry); } });
-  return { helper, tab, receipts };
+  return { helper, tab, receipts, get writes() { return writes; } };
 }
 
 function api(port: number, method: string, urlPath: string, value: unknown, origin: string) {
@@ -156,12 +162,12 @@ test('tagging a new person read-backs one Sheet row, retries safely and preserve
 
 test('the side panel adds contact info through the helper with read-back and Undo, only from its own pages', async t => {
   const sheet = fakeSheet();
+  sheet.helper.check();
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
   const call = (method: string, urlPath: string, value?: unknown, origin = `http://127.0.0.1:${port}`) =>
     api(port, method, urlPath, value, origin);
-  const body = { kind: 'contact-method-add', contactId: 'contact-b', email: 'ben@example.invalid', phone: '+1 555 010 0002',
-    before: nothing() };
+  const body = { ...addRequest, phone: '+1 555 010 0002' };
   assert.equal((await call('POST', '/v1/contact-methods', body, 'null')).status, 403, 'other origins cannot add contact info');
 
   const saved = await call('POST', '/v1/contact-methods', body);
@@ -185,15 +191,74 @@ test('the side panel adds contact info through the helper with read-back and Und
   assert.deepEqual(sheet.tab.values[2].slice(3, 5), ['[]', '[]']);
 });
 
+test('contact info Add refuses a stale Sheet or tab and duplicate contact IDs without writing', async t => {
+  let reads = 0;
+  const sheet = fakeSheet(undefined, () => { reads++; });
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (body: unknown) => api(port, 'POST', '/v1/contact-methods', body, `http://127.0.0.1:${port}`);
+  const before = reads;
+  for (const stale of [{ selectedTab: 'Other contacts' }, { spreadsheetId: 'other-synthetic-sheet' },
+    { selectedTab: undefined }, { spreadsheetId: undefined }, { selectedGridId: undefined }, { selectedGridId: GRID + 1 }]) {
+    const response = await call({ ...addRequest, ...stale });
+    assert.deepEqual([response.status, response.body.error], [400, 'wrong_target']);
+  }
+  assert.equal(reads, before);
+  sheet.tab.values.splice(1, 0, [...sheet.tab.values[2]]);
+  const beforeRows = structuredClone(sheet.tab.values);
+  const duplicate = await call(addRequest);
+  assert.deepEqual([duplicate.body.state, duplicate.body.notWritten, duplicate.body.contact], ['conflict', true, null]);
+  assert.match(duplicate.body.message, /More than one row/);
+  assert.equal(sheet.writes, 0);
+  assert.deepEqual(sheet.receipts, []);
+  assert.deepEqual(sheet.tab.values, beforeRows);
+});
+
+test('contact info Add refuses a replacement tab with the original title even if the helper started on the replacement', async t => {
+  const sheet = fakeSheet();
+  sheet.tab.sheetId = GRID + 1;
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (body: unknown) => api(port, 'POST', '/v1/contact-methods', body, `http://127.0.0.1:${port}`);
+  const stale = await call(addRequest);
+  assert.deepEqual([stale.status, stale.body.error], [400, 'wrong_target']);
+  assert.equal(sheet.writes, 0);
+  assert.deepEqual(sheet.receipts, []);
+  sheet.tab.sheetId = GRID + 2;
+  const replacedAfterStartup = await call({ ...addRequest, selectedGridId: GRID + 1 });
+  assert.deepEqual([replacedAfterStartup.status, replacedAfterStartup.body.error], [400, 'wrong_target']);
+  assert.equal(sheet.writes, 0);
+  assert.deepEqual(sheet.receipts, []);
+  sheet.tab.sheetId = GRID + 1;
+  const current = await call({ ...addRequest, selectedGridId: GRID + 1 });
+  assert.equal(current.body.state, 'saved');
+  assert.equal(sheet.writes, 1);
+});
+
+test('contact info Add does not confirm or offer Undo when its ID becomes ambiguous during readback', async t => {
+  const sheet = fakeSheet(values => { values.push([...values[2]]); });
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const origin = `http://127.0.0.1:${port}`;
+  const { body } = await api(port, 'POST', '/v1/contact-methods', addRequest, origin);
+  assert.deepEqual([body.state, body.contact, body.saveId, body.notWritten], ['conflict', null, undefined, undefined]);
+  assert.equal(sheet.writes, 1);
+  assert.deepEqual((await api(port, 'GET', '/v1/saves', undefined, origin)).body.saves, []);
+});
+
 test('contact info saves reject merged rows before writing and cannot confirm a newly merged row', async t => {
   const marker = HEADERS.length;
   const sheet = fakeSheet(values => { values[2][marker] = 'contact-a'; });
+  sheet.helper.check();
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
   sheet.tab.values[0].push(MERGED_INTO_COLUMN);
   sheet.tab.values[2][marker] = 'contact-a';
   const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
-  const body = { kind: 'contact-method-add', contactId: 'contact-b', email: 'ben@example.invalid', before: nothing() };
+  const body = addRequest;
   const blocked = await call('POST', '/v1/contact-methods', body);
   assert.deepEqual([blocked.body.state, blocked.body.notWritten, blocked.body.contact], ['conflict', true, null]);
   assert.match(blocked.body.message, /surviving contact/);

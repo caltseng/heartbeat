@@ -411,12 +411,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const values = gridCells(rows, config.range.columns, guarded);
     for (const row of values) while (row.at(-1) === null) row.pop();
     const retrievedAt = now();
-    return { bytes: workbookBytes(values, retrievedAt), sheetId, width, height, values, retrievedAt,
+    return { bytes: workbookBytes(values, retrievedAt, sheetId), sheetId, width, height, values, retrievedAt,
       ...(exact ? { entered: enteredCells(rows) } : {}) };
   }
-  function workbookBytes(values: unknown[][], retrievedAt: string) {
+  function workbookBytes(values: unknown[][], retrievedAt: string, sheetId: number) {
     const workbook = structuredClone(baseline);
-    workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab).values = values;
+    Object.assign(workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab), { values, sheetId });
     workbook.retrievedAt = retrievedAt;
     workbook.asOf = null;
     return Buffer.from(JSON.stringify(workbook));
@@ -847,7 +847,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       values: withMergeCells(grid.values, cells, cell => cell.written),
       entered: withMergeCells(grid.entered, cells, cell => cell.written as EnteredCell) });
     const expected = predict(plan.cells);
-    const projected = projectPreviewSheet(workbookBytes(expected.values, live.retrievedAt), 'private', live.retrievedAt);
+    const projected = projectPreviewSheet(workbookBytes(expected.values, live.retrievedAt, live.sheetId), 'private', live.retrievedAt);
     const survivor = projected.contacts.find(contact => contact.id === plan.survivor);
     requireValue(survivor && (plan.business ? survivor.business : !isBusiness(survivor)),
       'The merge would change the surviving contact’s business classification. Nothing was written.', 'invalid_merge');
@@ -902,16 +902,31 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { state: 'saved', message: 'Saved to Sheet and read back.', household: shown(saved) };
   }
 
+  function requireContactTarget(body: unknown) {
+    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
+    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
+      'The helper is connected to a different Sheet.', 'wrong_target');
+  }
+
   // Adds an email or phone number to one person; returns the read-back lists and the save to undo.
   async function addContactMethod(body: unknown) {
+    requireContactTarget(body);
+    const target = body as { selectedGridId?: unknown };
+    const gridId = target.selectedGridId;
+    requireValue(typeof gridId === 'number' && Number.isSafeInteger(gridId) && gridId >= 0 && gridId === checkedGridId,
+      'The helper is connected to a different Sheet tab.', 'wrong_target');
     const add = contactMethodAdd(body);
-    const { values, sheetId } = await read(checkedGridId);
+    const { values, sheetId } = await read(gridId).catch(error => {
+      if (errorCode(error) === 'sheet_grid_changed')
+        throw new CollectionError('wrong_target', 'The helper is connected to a different Sheet tab.');
+      throw error;
+    });
     const plan = planContactMethodAdd(add, values, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', contact: plan.current };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
-    const after = currentMethods(selected, add.contactId);
+    const after = currentMethods(selected, add.contactId, plan.row);
     if (!after) return { state: 'conflict', message: declined ??
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
     if (!applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
@@ -924,9 +939,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   async function createContact(body: unknown) {
-    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
-    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
-      'The helper is connected to a different Sheet.', 'wrong_target');
+    requireContactTarget(body);
     const live = await read(checkedGridId, true);
     const plan = planCreateContact(body, live.values, exactGrid(live).entered, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message };
@@ -984,7 +997,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       // Unreadable tags do not affect alias topology or the exact cells guarded by undoPlan.
       const aliasBytes = entry.kind === 'tags' && tags >= 0
         ? workbookBytes(selected.values.map((row, index) => index === 0 ? row :
-          row.map((cell, column) => column === tags ? '' : cell)), selected.retrievedAt)
+          row.map((cell, column) => column === tags ? '' : cell)), selected.retrievedAt, selected.sheetId)
         : selected.bytes;
       const aliases = projectPreviewSheet(aliasBytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
       const currentTargets = new Map(aliases.map(({ id, targetId }) => [id, targetId]));

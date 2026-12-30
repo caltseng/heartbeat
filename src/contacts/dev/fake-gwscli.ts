@@ -168,7 +168,7 @@ export function fakeSheetGrid(title: string, values: (string | number | boolean 
       typeof value === 'number' ? { numberValue: value } : { stringValue: value };
     return { effectiveValue, formattedValue: typeof value === 'boolean' ? (value ? 'TRUE' : 'FALSE') : String(value) };
   }) }));
-  return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title }, data: [{ rowData }] }] } });
+  return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title, sheetId: 0 }, data: [{ rowData }] }] } });
 }
 
 // A synthetic mailbox served in the shapes the snapshot's `--schema` documents. Each fixture message carries content
