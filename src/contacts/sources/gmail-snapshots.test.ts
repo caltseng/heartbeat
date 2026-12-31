@@ -5,7 +5,7 @@ import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { fakeGmail } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
-import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
+import { gmailAddressNames, readGmailMetadata, type GmailRow } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
@@ -236,7 +236,7 @@ test('adding an unconfirmed copy leaves a single confirmed legacy projection unc
   const folder = tempFolder(t, 'gmail-snapshots-legacy-confirmation-');
   const legacy = path.join(folder, 'legacy.json'), unconfirmed = path.join(folder, 'unconfirmed.json');
   const retrievedAt = '2026-11-20T00:00:00.000Z';
-  const row = { timestamp: '2026-11-01T10:00:00.000Z', direction: 'sent', from: owner, to: ['ada@example.invalid'], cc: [] };
+  const row: GmailRow = { timestamp: '2026-11-01T10:00:00.000Z', direction: 'sent', from: owner, to: ['ada@example.invalid'], cc: [] };
   const raw = snapshot('synthetic', retrievedAt, []);
   const { gaps, ...coverage } = raw.coverage;
   fs.writeFileSync(legacy, JSON.stringify({ dataClass: 'synthetic', source: 'email', account: owner, retrievedAt,
