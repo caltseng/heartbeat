@@ -11,7 +11,7 @@ export interface SavedCell {
   // The cell that identifies the row (Contact ID or household_id); null for header cells and new IDs, which Undo leaves alone.
   key: { column: number; header: string; value: string } | null;
 }
-export type SaveState = 'saved' | 'undone' | 'undo-failed';
+export type SaveState = 'saved' | 'undone' | 'undo-failed' | 'undo-pending';
 export interface SaveEntry {
   id: string; at: string; kind: 'tags' | 'household' | 'contact' | 'created-contact' | 'merge'; summary: string; state: SaveState; message?: string;
   sheetIds: Partial<Record<SavedTab, number>>; cells: SavedCell[];
@@ -21,6 +21,8 @@ export interface SaveEntry {
 export const MAX_SAVES = 20;
 export const UNDO_MOVED_MESSAGE =
   'Sheet rows or columns changed while undoing; another cell may have been overwritten. Check the helper receipt.';
+export const UNDO_PENDING_MESSAGE =
+  'Undo could not be confirmed; another cell may have been overwritten. Check your Sheet and the helper receipt.';
 type MergeSave = SaveEntry & { kind: 'merge'; sheetIds: { selected: number }; merge: NonNullable<SaveEntry['merge']> };
 const MERGE_LOG_BYTES = 8 * 1024 * 1024;
 const newSaveId = () => crypto.randomBytes(9).toString('base64url');
@@ -55,12 +57,13 @@ export function openMergeLog(receiptFile: string | null, spreadsheetId: string, 
   let entries: MergeSave[] = [];
   if (file && fs.existsSync(file)) {
     const { value } = readPrivateJSON(file, 'private', 'Sheet merge log',
-      MERGE_LOG_BYTES + MAX_SAVES * ('undo-failed'.length - 'saved'.length), message);
+      MERGE_LOG_BYTES + MAX_SAVES * ('undo-pending'.length - 'saved'.length), message);
     const digest = (x: unknown) => typeof x === 'string' && /^[\da-f]{64}$/.test(x);
     const index = (x: unknown) => Number.isSafeInteger(x) && Number(x) >= 0;
     const valueCell = (x: unknown) => x === null || ['boolean', 'number', 'string'].includes(typeof x);
     requireValue(value?.version === 1 && Array.isArray(value.entries) && value.entries.length <= MAX_SAVES &&
-      value.entries.every((entry: MergeSave) => entry?.kind === 'merge' && (entry.state === 'saved' || entry.state === 'undo-failed') &&
+      value.entries.every((entry: MergeSave) => entry?.kind === 'merge' &&
+        (entry.state === 'saved' || entry.state === 'undone' || entry.state === 'undo-failed' || entry.state === 'undo-pending') &&
         typeof entry.id === 'string' && typeof entry.at === 'string' && typeof entry.summary === 'string' &&
         index(entry.sheetIds?.selected) && Array.isArray(entry.merge?.ids) && entry.merge.ids.length === 2 &&
         entry.merge.ids.every(id => typeof id === 'string') && digest(entry.merge.before) && digest(entry.merge.after) &&
@@ -69,7 +72,8 @@ export function openMergeLog(receiptFile: string | null, spreadsheetId: string, 
           index(c.row) && index(c.column) && typeof c.header === 'string' && valueCell(c.prior) && valueCell(c.written) &&
           (c.row === 0 ? c.key === null : c.key?.header === 'Contact ID' && index(c.key.column) &&
             entry.merge.ids.includes(c.key.value)))), message);
-    entries = value.entries.map((entry: MergeSave) => entry.state === 'undo-failed' ? { ...entry, message: UNDO_MOVED_MESSAGE } : entry);
+    entries = value.entries.map((entry: MergeSave) => ({ ...entry, message: entry.state === 'undo-failed' ?
+      UNDO_MOVED_MESSAGE : entry.state === 'undo-pending' ? UNDO_PENDING_MESSAGE : undefined }));
   }
   const dataFor = (next: MergeSave[]) => ({ version: 1, entries: next.map(({ message: _message, ...entry }) => entry) });
   const privateLogPath = (missingMessage: string) => {
@@ -81,9 +85,13 @@ export function openMergeLog(receiptFile: string | null, spreadsheetId: string, 
   };
   return {
     get entries(): readonly MergeSave[] { return entries; },
-    markUndoMoved(id: string) {
-      entries = entries.map(entry => entry.id === id ? { ...entry, state: 'undo-failed', message: UNDO_MOVED_MESSAGE } : entry);
-      persist(privateLogPath('Could not update the private Sheet merge log.'), dataFor(entries));
+    setUndoState(id: string, state: SaveState) {
+      const next = entries.map(entry => entry.id === id ? { ...entry, state, message: state === 'undo-failed' ?
+        UNDO_MOVED_MESSAGE : state === 'undo-pending' ? UNDO_PENDING_MESSAGE : undefined } : entry);
+      // A failed finalization must not reopen an Undo, even in this process.
+      if (state === 'undo-failed' || state === 'undone') entries = next;
+      persist(privateLogPath('Could not update the private Sheet merge log.'), dataFor(next));
+      entries = next;
     },
     add(entry: Omit<MergeSave, 'kind' | 'id' | 'state'>) {
       const log = privateLogPath('Merging needs a private recovery log. Nothing was written.');
