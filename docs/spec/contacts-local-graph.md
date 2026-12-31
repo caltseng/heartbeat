@@ -66,9 +66,11 @@ Unobserved threads are not fabricated or treated as inactive. Membership-only
 edges never become participation or peer-to-peer relationships.
 
 Selection by pointer, Tab/Enter or full-cohort picker opens escaped evidence
-beside the map (below on narrow screens), focuses the inspector without scrolling,
-highlights with `aria-current` and announces via live status. Return/Clear restore
-focus. At most six people per band per sheet; the picker switches sheets as needed.
+beside the map (below on narrow screens), focuses the inspector, highlights with
+`aria-current` and announces via live status. Activating a People table link reveals
+the focused evidence only when its heading is out of view and leaves the map sheet
+and camera unchanged. Return/Clear restore focus. At most six people per band per
+sheet; the picker switches sheets as needed.
 Print and no-script views retain all sheets and native links. Browser Back
 applies to native links, not enhanced selection.
 

@@ -7,7 +7,7 @@ export const GRAPH_SCRIPT = String.raw`(() => {
   const sheets = [...document.querySelectorAll('.map-sheet')];
   const sheetPicker = document.querySelector('#sheet-picker');
   let selected = null;
-  function select(id, focus) {
+  function select(id, fromTable = false) {
     const source = document.getElementById(id);
     if (!source || !source.matches('.selection')) return;
     selected = id;
@@ -21,14 +21,23 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     });
     marks.forEach((mark, person) => mark.classList.toggle('current', person === id));
     picker.value = id;
-    const sheet = sheets.find(node => node.querySelector('[data-person="' + id + '"]'));
-    if (sheet) {
-      const index = sheets.indexOf(sheet);
-      showSheet(index);
-      cameras[index].reveal(sheet.querySelector('[data-person="' + id + '"]'));
+    if (!fromTable) {
+      const sheet = sheets.find(node => node.querySelector('[data-person="' + id + '"]'));
+      if (sheet) {
+        const index = sheets.indexOf(sheet);
+        showSheet(index);
+        cameras[index].reveal(sheet.querySelector('[data-person="' + id + '"]'));
+      }
     }
     status.textContent = source.querySelector('h3').textContent;
-    if (focus) inspector.focus({ preventScroll: true });
+    inspector.focus({ preventScroll: true });
+    if (fromTable) {
+      const heading = copy.querySelector('h3').getBoundingClientRect();
+      const panel = inspector.parentElement.getBoundingClientRect();
+      if (heading.top < Math.max(0, panel.top) || heading.bottom > Math.min(innerHeight, panel.bottom)) {
+        copy.scrollIntoView({ block: 'start', inline: 'nearest' });
+      }
+    }
   }
   const marks = new Map([...document.querySelectorAll('.map [data-person]')]
     .map(mark => [mark.dataset.person, mark]));
@@ -45,9 +54,9 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     const person = link?.dataset.person;
     if (!person || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    select(person, true);
+    select(person, Boolean(link.closest('#people')));
   });
-  picker.addEventListener('change', () => select(picker.value, true));
+  picker.addEventListener('change', () => select(picker.value));
   const cameras = sheets.map(sheet => {
     const svg = sheet.querySelector('svg');
     const output = sheet.querySelector('output');
