@@ -177,8 +177,9 @@ const NO_GMAIL: GmailCoverageSummary = { threads: 0, messages: 0, namedAddresses
   participantAddresses: 0, datedMessages: 0 };
 
 // Fewer threads or names, or an earlier latest date, than any reference stops the build unless the owner removed that data.
-function requireNoGmailLoss(result: GmailCoverageSummary, references: readonly GmailCoverageSummary[],
+function requireNoGmailLoss(current: GmailCoverageSummary | null, references: readonly GmailCoverageSummary[],
   removals: readonly GmailRemoval[]) {
+  const result = current ?? NO_GMAIL;
   const lost = new Set<GmailRemoval>();
   for (const reference of references) {
     if (reference.threads !== null && (result.threads ?? 0) < reference.threads) lost.add('threads');
@@ -237,5 +238,5 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
 }
 
 export { gmailSnapshotFiles, gmailCoverageSummary, mergeGmailSources, readPreviousGmailCoverage, parseGmailRemoval,
-  gmailCoverageComparison, requireGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
+  gmailCoverageComparison, requireGmailKept, requireNoGmailLoss, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
 export type { GmailRemoval };

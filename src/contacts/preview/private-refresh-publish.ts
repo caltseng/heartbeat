@@ -154,10 +154,13 @@ export function publishRefreshTargets({ root, targets, generation, touched, onTa
   const current = hash(`${JSON.stringify(generation)}\n`);
   const locks: { file: string; fd: number }[] = [];
   try {
-    const plans = targets.map((target, index) => {
+    for (const target of targets) {
       manualOutputLocation(target, 'private');
       const lock = path.join(target, '.heartbeat-refresh.lock');
       locks.push({ file: lock, fd: openLock(lock, () => new CollectionError('refresh_target_locked', 'Refresh target is locked.'), {}) });
+    }
+    beforeWrite?.();
+    const plans = targets.map((target, index) => {
       const photos = path.join(target, 'photos');
       if (fs.existsSync(photos)) manualOutputLocation(photos, 'private');
       const directory = path.join(root, `recovery-${index + 1}`);
