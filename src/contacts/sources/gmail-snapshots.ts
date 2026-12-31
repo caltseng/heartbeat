@@ -47,7 +47,7 @@ function rowKey(row: GmailRow) {
 }
 
 // The same message in two saved Gmail copies. Facts known in both (thread, time, direction, sender) must agree; a
-// sparser copy never erases what the other knows. Newer header names still replace older ones.
+// sparser copy never erases what the other knows. Newer header names replace older ones for the same address.
 function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
   const conflicts: string[] = [];
   if (older.providerThreadId !== undefined && newer.providerThreadId !== undefined &&
@@ -61,8 +61,10 @@ function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
   const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
   const headers = new Map([...(older.nativeHeaders ?? []), ...(newer.nativeHeaders ?? [])]
     .map(header => [`${header.name.toLowerCase()}\0${header.value}`, header]));
-  const names = !newer.headerNames?.length && older.headerNames?.length ? older : newer;
-  const merged: GmailRow = { ...older, ...newer, timestamp: newer.timestamp ?? older.timestamp,
+  const newerNamedAddresses = new Set(newer.headerNames?.map(({ address }) => emailKey(address)));
+  const headerNames = [...(older.headerNames ?? []).filter(({ address }) => !newerNamedAddresses.has(emailKey(address))),
+    ...(newer.headerNames ?? [])];
+  return { ...older, ...newer, timestamp: newer.timestamp ?? older.timestamp,
     direction: newer.direction === 'unknown' ? older.direction : newer.direction,
     from: newer.from ?? older.from, to: union(older.to, newer.to), cc: union(older.cc, newer.cc),
     ...(older.bcc || newer.bcc ? { bcc: union(older.bcc, newer.bcc) } : {}),
@@ -73,12 +75,8 @@ function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
     ...(older.labelIds || newer.labelIds ? { labelIds: union(older.labelIds, newer.labelIds) } : {}),
     ...(older.directionEvidence || newer.directionEvidence ?
       { directionEvidence: union(older.directionEvidence, newer.directionEvidence) } : {}),
-    ...(older.nativeHeaders || newer.nativeHeaders ? { nativeHeaders: [...headers.values()] } : {}) };
-  delete merged.headerNames;
-  delete merged.headerNameSource;
-  if (names.headerNames) merged.headerNames = names.headerNames;
-  if (names.headerNameSource) merged.headerNameSource = names.headerNameSource;
-  return merged;
+    ...(older.nativeHeaders || newer.nativeHeaders ? { nativeHeaders: [...headers.values()] } : {}),
+    ...(headerNames.length ? { headerNames } : {}) };
 }
 
 function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {

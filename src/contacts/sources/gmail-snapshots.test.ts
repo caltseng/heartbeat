@@ -153,10 +153,11 @@ test('repeated Gmail messages keep what each copy knows and stop on conflicting 
   const record = (source: ReturnType<typeof mergeGmailSources>) => {
     const row = source.observations.find(item => item.providerMessageId === 'm1');
     return { thread: row.providerThreadId, timestamp: row.timestamp, direction: row.direction, from: row.from,
-      to: [...row.to].sort(), names: row.headerNames, labels: [...row.labelIds ?? []].sort(), evidence: row.directionEvidence };
+      to: [...row.to].sort(), names: [...row.headerNames ?? []].sort((a, b) => a.address.localeCompare(b.address)),
+      labels: [...row.labelIds ?? []].sort(), evidence: row.directionEvidence };
   };
   const expected = { thread: 't1', timestamp: '2026-11-01T10:00:00.000Z', direction: 'sent', from: owner,
-    to: ['ada@example.invalid'], names: [{ address: owner, name: 'Owner Fixture' }, { address: 'ada@example.invalid', name: 'Ada Fixture' }],
+    to: ['ada@example.invalid'], names: [{ address: 'ada@example.invalid', name: 'Ada Fixture' }, { address: owner, name: 'Owner Fixture' }],
     labels: ['SENT'], evidence: ['SENT label'] };
   for (const [olderMessage, newerMessage] of [[full, sparse('m1', 't1', at)], [sparse('m1', 't1', at), full]]) {
     const older = save('older', '2026-11-20T00:00:00.000Z', [olderMessage]);
@@ -170,6 +171,15 @@ test('repeated Gmail messages keep what each copy knows and stop on conflicting 
     assert.deepEqual([merged.account, merged.accountEvidence], [owner, 'owner-confirmed'], 'the mailbox stays eligible');
     assert.deepEqual(gmailCoverageSummary(merged), { threads: 1, messages: 1, namedAddresses: 2,
       latestActivity: '2026-11-01T10:00:00.000Z', participantAddresses: 2, datedMessages: 1 });
+  }
+
+  const partiallyNamed = sent('m1', 't1', 'ada@example.invalid', at);
+  for (const [first, second] of [[full, partiallyNamed], [partiallyNamed, full]]) {
+    const older = save('older', '2026-11-20T00:00:00.000Z', [first]);
+    const newer = save('newer', '2026-11-25T00:00:00.000Z', [second]);
+    const merged = mergeGmailSources([older, newer]);
+    assert.deepEqual(record(merged), expected, 'a copy naming only the sender cannot erase the recipient name');
+    assert.equal(gmailAddressNames(merged, null).get('ada@example.invalid')?.name, 'Ada Fixture');
   }
 
   const conflicts: [string, unknown][] = [
