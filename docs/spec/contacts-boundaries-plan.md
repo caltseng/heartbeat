@@ -88,16 +88,15 @@ receipt check locally; independently reread every target and stop on mismatch.
 Use the existing [refresh recovery procedure](../runbooks/private-refresh.md#3-failure-or-rollback).
 Do not sweep Undo, contact-info, tagging or other mutations into HB3.
 
-**HB4 — Defer pending a measurement, after HB1 establishes stable identity inputs.**
-`preview/reach-out.ts` filters the full `contactsByChat` map once per contact;
-`reports/reconnection.ts` already groups its evidence with `core/lookup.ts`. Leave
-reports alone. On baseline `35ebc8c9`, use small and dense synthetic graphs and count
-map entries visited plus median elapsed time for matched builds (same fixture, Node,
-machine and warm-up); no baseline timings have been collected. If repeated visits
-are material, group by the existing contact key once per build and replace only that
-scan. Count index construction too and require fewer visits on the dense case without
-changing ordering, duplicates, unknowns or the next build after refresh. Otherwise
-keep the scan. Revert locally; no persistent cache or schema change.
+**HB4 — Index Reach out once per build; leave reports alone.** `reports/reconnection.ts`
+already groups evidence with `core/lookup.ts`. `preview/reach-out.ts` filtered the full
+`contactsByChat` map once per contact. Keep ordering, duplicates, unknowns and refresh
+behavior; no persistent cache or schema change.
+*Disposition:* [#432](https://github.com/caltseng/heartbeat/pull/432) groups it once per
+build. Matched synthetic builds (Node 20.11.0, same machine, warm-up, index counted,
+identical output): 40 chats went from 800 to 40 visits (median 4.2 to 2.3 ms); 6,000
+chats from 9,000,000 to 6,000 (747 to 111 ms). `preview/reach-out.test.ts` asserts
+visits, not time, and fails if a cache survives a refresh.
 
 ## Overlap, limits and prevention
 
