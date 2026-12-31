@@ -115,7 +115,10 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
       const key = gmailMessageKey(row), older = copies.get(key);
       if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
-      if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
+      if (fromTakeout) {
+        copies.set(key, { ...mergeTakeoutGmailRows(older, row), ...knownGmailAttribution(older, row) });
+        continue;
+      }
       const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
       copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
         ...(row.bcc || older.bcc ? { bcc: [...new Set([...(older.bcc ?? []), ...(row.bcc ?? [])])] } : {}),
