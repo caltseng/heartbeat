@@ -171,6 +171,12 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   const buildInstant = buildAt ? Date.parse(buildAt) : Infinity;
   const buildDay = buildAt ? localDate(buildAt, graph.timeZone ?? 'UTC') : null;
   const { chats, contactsByChat, phones } = activity;
+  const directChatsByContact = new Map<PreviewContact, string[]>();
+  for (const [chatId, contact] of contactsByChat) {
+    const chatIds = directChatsByContact.get(contact);
+    if (chatIds) chatIds.push(chatId);
+    else directChatsByContact.set(contact, [chatId]);
+  }
   // Navigation and panel actions address rendered chart nodes, which may differ in a legacy directory.
   const { chats: chartChats, nodesByContact, activityContactsByChat, activityNodesByContact } = chartIndex ?? activity;
   const nameMatchedContacts = new Map(graph.nodes.flatMap(node =>
@@ -222,7 +228,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     // Directory decisions need an exact identity even if a legacy chart name is missing or ambiguous.
     const businessTag = chartTag('', contact.sourceKey);
     if (!contact.sheet) filters.push({ tag: businessTag, hidden: false, business: choice?.basis ?? null });
-    const direct = [...contactsByChat].filter(([, row]) => row === contact).flatMap<ReachOutObservation>(([chatId]) => {
+    const direct = (directChatsByContact.get(contact) ?? []).flatMap<ReachOutObservation>(chatId => {
       const chat = chats.get(chatId);
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :

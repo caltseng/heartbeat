@@ -9,7 +9,7 @@ import { nativeProjectionName } from '../protected/run-request.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { whatsappChatDate, whatsappMemberDate, type WhatsAppInput } from '../sources/whatsapp-metadata.ts';
-import { gmailPeople, memberChatActivity, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
+import { gmailMailboxKey, gmailPeople, memberChatActivity, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -430,7 +430,7 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
 function gmailCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const rows = tallies(), trace = model.fieldTrace;
   const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
-  const people = gmailPeople(input.gmail, owners);
+  const people = gmailPeople(input.gmail, owners, gmailMailboxKey(model.gmailDirect?.mailboxConflicts));
   // The importer's own Google name resolution: saved Contacts names, then the latest human header name. Addresses a saved
   // contact names never take a Google name, so conflicting saved names leave no raw name for the chart to lose.
   const googleNames = gmailAddressNames(input.gmail, input.gmailNames);
@@ -441,7 +441,7 @@ function gmailCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes:
     note(rows.personPhoto, false, node ? !!node.photo : null);
   }
   for (const thread of people.threads) {
-    const chat = chats.get(trace?.chats.get(`gmail|${JSON.stringify(thread.people)}`) ?? '');
+    const chat = chats.get(trace?.chats.get(thread.key) ?? '');
     note(rows.chatDate, !!thread.latest, chat ? chat.latest !== null : null);
     note(rows.chatParticipants, thread.people.length > 0, chat ? hasParticipants(chat) : null);
   }
@@ -544,8 +544,8 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   }
   if (input.gmail) {
     const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
-    for (const thread of gmailPeople(input.gmail, owners).threads)
-      check('gmail', chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? ''), thread.latest);
+    for (const thread of gmailPeople(input.gmail, owners, gmailMailboxKey(model.gmailDirect?.mailboxConflicts)).threads)
+      check('gmail', chats.get(trace?.chats.get(thread.key) ?? ''), thread.latest);
   }
   for (const [id, { observations }] of input.whatsapp?.chats ?? []) {
     const expected = whatsappChatDate(observations, cutoff);

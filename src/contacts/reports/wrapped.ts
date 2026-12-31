@@ -4,6 +4,7 @@ import { localDate } from '../core/period.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import { gmailDirectLookup, gmailMailboxKey } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { LineageCounter, messageLineage } from '../links/messages-observations.ts';
@@ -134,18 +135,21 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
   const savedName = (node: GraphNode) => node.naming === 'named' && !node.unmatchedAddresses?.some(address => address.source === 'gmail');
   const gmailByPerson = new Map<string, number>(), gmailByMonth = new Map<string, number>();
   if (input.gmail) {
-    const seen = new Set<string>(), owner = graph.gmailDirect?.owner ?? new Set<string>();
+    const seen = new Set<string>();
+    const lookup = gmailDirectLookup(graph.gmailDirect?.owner ?? [], graph.fieldTrace?.chats,
+      graph.gmailDirect?.correspondents ?? new Set(), input.gmail.observations, gmailMailboxKey(graph.gmailDirect?.mailboxConflicts));
     gmail.rows = input.gmail.observations.length;
     for (const row of input.gmail.observations) {
-      const key = JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc]);
+      const key = row.providerMessageId ? `gmail:${row.providerMessageId}` :
+        JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? [], row.providerThreadId]);
       if (seen.has(key)) { gmail.duplicates++; continue; }
       seen.add(key);
       const date = localDate(row.timestamp, timeZone);
       if (!inWindow(date)) { gmail.outsideWindow++; continue; }
       gmail.inWindow++;
-      const others = [...new Set([row.from, ...row.to, ...row.cc])].filter(address => !owner.has(address));
-      const chat = others.length === 1 ? directChat(graph.gmailDirect?.chats.get(others[0]), 'gmail') : undefined;
-      if (others.length !== 1) { gmail.shared++; continue; }
+      const { count, chat: chatId } = lookup(row);
+      const chat = directChat(chatId, 'gmail');
+      if (count !== 1) { gmail.shared++; continue; }
       if (!chat || !savedName(nodes.get(chat.members[0]))) { gmail.unlinked++; continue; }
       gmail.direct++;
       const month = date.slice(0, 7), nodeId = chat.members[0];

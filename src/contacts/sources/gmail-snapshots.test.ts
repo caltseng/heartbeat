@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
+import { fakeGmail } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { connectionModel } from '../model/connection-graph.ts';
+import { retrieveGmailMetadata } from './gmail-gwscli.ts';
 
 // Synthetic shape of a saved native Gmail copy: provider message/thread IDs, SENT label and From/To/Date headers only.
 const owner = 'owner@example.invalid';
@@ -88,6 +91,32 @@ test('saved Gmail copies merge by message identity so a partial newer copy loses
   requireGmailKept(previous, ['threads', 'names', 'latest-date']);
 });
 
+test('native Gmail retains blind recipients from repeated messages and partial copies without projecting them', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-blind-');
+  const older = path.join(folder, 'older.json'), newer = path.join(folder, 'newer.json');
+  const message = sent('m1', 't1', 'Ada Fixture <ada@example.invalid>', '2026-11-01T10:00:00Z');
+  const bcc = { name: 'Bcc', value: 'Blind Fixture <blind@example.invalid>' };
+  const partial = { ...message, message: { ...message.message, payload: { headers: [bcc] } } };
+  fs.writeFileSync(older, JSON.stringify(snapshot('private', '2026-11-20T00:00:00.000Z', [
+    message, partial,
+    { ...message, message: { ...message.message, id: 'm2', payload: { headers: [...message.message.payload.headers, bcc] } } }
+  ])));
+  fs.writeFileSync(newer, JSON.stringify(snapshot('private', '2026-11-25T00:00:00.000Z', [message])));
+  const fake = fakeGmail([{ id: 't1', messages: [{ id: 'm1', date: '2026-11-01T10:00:00Z',
+    sender: owner, toRecipients: ['ada@example.invalid'], labelIds: ['SENT'] },
+  { id: 'm2', date: '2026-11-01T10:00:00Z', sender: owner, toRecipients: ['ada@example.invalid'],
+    bccRecipients: [], labelIds: ['SENT'] }] }]);
+  const { file } = retrieveGmailMetadata({ account: owner, start: '2026-11-01', end: '2026-11-26',
+    maxCalls: 10, maxMinutes: 1, output: fs.mkdtempSync(path.join(folder, 'gws-')) },
+  { execute: fake.execute, now: () => Date.parse('2026-11-27T00:00:00Z') });
+  const { gmail } = readGmailSnapshots([older, newer, file], 'private');
+  assert.deepEqual(gmail.observations.map(row => row.bcc), [['blind@example.invalid'], ['blind@example.invalid']]);
+  const graph = connectionModel({ observations: null, gmail, timeZone: 'UTC', buildAt: '2026-11-25T00:00:00Z' });
+  assert.deepEqual(graph.chats.filter(chat => chat.platform === 'gmail').map(chat => [chat.kind, chat.members.length]),
+    [['shared-email', 1]]);
+  assert.doesNotMatch(JSON.stringify([graph.nodes, graph.chats]), /Blind Fixture|blind@example\.invalid/);
+});
+
 test('existing Gmail copies keep the latest name when it returns to an earlier value', t => {
   const folder = tempFolder(t, 'gmail-snapshots-names-');
   const copies = ['Ada Fixture', 'Adele Fixture', 'Ada Fixture'].map((name, index) => {
@@ -134,6 +163,8 @@ test('repeated Gmail messages keep what each copy knows and stop on conflicting 
     const newer = save('newer', '2026-11-25T00:00:00.000Z', [newerMessage]);
     const merged = mergeGmailSources([newer, older]);
     assert.deepEqual(record(merged), expected, 'the sparse copy erases no thread, peer, direction or name');
+    assert.deepEqual(merged.observations[0].nativeHeaders?.map(header => header.name.toLowerCase()).sort(),
+      ['date', 'from', 'to'], 'selected headers survive without duplicating the shared Date header');
     assert.equal(merged.observations.length, 1, 'the message is kept once');
     assert.equal(merged.duplicatesRemoved, 1);
     assert.deepEqual([merged.account, merged.accountEvidence], [owner, 'owner-confirmed'], 'the mailbox stays eligible');
