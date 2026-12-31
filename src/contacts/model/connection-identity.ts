@@ -1,7 +1,7 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
-import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
+import { hasConfirmedGmailAccount, type GmailRow, type GmailSource } from '../sources/gmail-metadata.ts';
 import type { ChartMember, ConnectionOptions, GroupThreadMetadata, MuseSource, PersonMember, Platform, TextObservations } from './connection-types.ts';
 import type { GraphChat } from './connection-types.ts';
 
@@ -86,7 +86,7 @@ function reviewContactAllowed(contact: SavedContact, ownerName: string | undefin
   const name = comparableName(contact.displayName);
   return Boolean(contact.sheet) && displayNaming(contact.displayName) === 'named' && name !== ownerName &&
     !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? emails.has(keyOfEmail(value)) :
-      type === 'phone' && phones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
+      type === 'phone' && hasOwnerPhone(phones, value));
 }
 
 const isGroupMeUserId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);
@@ -113,7 +113,10 @@ const messagesPersonName = (name: unknown): name is string => typeof name === 's
   displayNaming(name) === 'named' && !capturedPhoneKey(name) && !/^(?:unknown|member name unknown)$/i.test(name.trim());
 const messagesRosterKey = (scope: string | undefined, thread: string, slot: string) =>
   `messages|roster|${hashJSON([scope ?? null, thread, slot])}`;
-const messagesPhoneKey = (phone: string) => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '');
+function hasOwnerPhone(phones: ReadonlySet<string>, value: string | null | undefined) {
+  const key = value == null ? null : capturedPhoneKey(value);
+  return key !== null && phones.has(key);
+}
 export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: Iterable<{ contact: SavedContact; name: string | null }>,
   ownerName?: string) {
   if (!aliases || !ownerName) return null;
@@ -124,26 +127,28 @@ export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: Iter
   return targets.size === 1 ? [...targets][0] : null;
 }
 
-function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
-  return new Set(threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true)
-    .flatMap(row => row.phones.map(messagesPhoneKey))).filter(Boolean));
+export function messagesSelfParticipants(threads: TextObservations['threads'] = []) {
+  return threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true));
+}
+function messagesOwnerPhones(threads: TextObservations['threads']) {
+  return new Set(messagesSelfParticipants(threads).flatMap(row => row.phones.map(capturedPhoneKey))
+    .filter((key): key is string => key !== null));
 }
 function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionOptions['selfLinks'],
   threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts), mergedOwner?: SavedContact | null) {
   const name = selfLinks?.ownerName, phones = messagesOwnerPhones(threads);
   const names = new Set([name].filter(Boolean));
-  const capturedSelfNames = (threads ?? []).flatMap(thread => (thread.participants ?? [])
-    .filter(row => row.isSelf === true && messagesPersonName(row.displayName)).map(row => row.displayName));
+  const capturedSelfNames = messagesSelfParticipants(threads).map(row => row.displayName).filter(messagesPersonName);
   const email = contacts.some(row => row.sheet) ? mailboxKey : emailKey;
   const emails = new Set((selfLinks?.ownerAddresses ?? []).map(email).filter(Boolean));
   const contact = (row: SavedContact) => row === mergedOwner || names.has(comparableName(row.displayName)) || row.addresses.some(({ type, value }) =>
-    type === 'email' ? emails.has(email(value)) : type === 'phone' && phones.has(messagesPhoneKey(value)));
+    type === 'email' ? emails.has(email(value)) : type === 'phone' && hasOwnerPhone(phones, value));
   const slot = ({ isSelf, displayName, phones: numbers }: {
     isSelf?: unknown; displayName?: string | null; phones: readonly string[]
   }) =>
     isSelf === true || (isSelf !== false && names.has(comparableName(displayName))) || numbers.some(number => {
       const saved = resolvePhone.each(number);
-      return phones.has(messagesPhoneKey(number)) || Boolean(saved && contact(saved));
+      return hasOwnerPhone(phones, number) || Boolean(saved && contact(saved));
     });
   // An explicit self name can rule out a title label, not a different person identified by phone.
   return { name, names, phones, contact, slot, capturedSelfNames, resolvePhone };
@@ -383,9 +388,7 @@ function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, s
 }
 
 function eligibleGmailRows(gmail: GmailSource) {
-  const accountConfirmed = gmail.accountEvidence === 'owner-confirmed' ||
-    (gmail.accountEvidence === undefined && gmail.nativeProvenance === undefined && gmail.account !== null);
-  return accountConfirmed && gmail.account !== null ? gmail.observations.filter(
+  return hasConfirmedGmailAccount(gmail) ? gmail.observations.filter(
     (row): row is GmailRow & { timestamp: string; from: string } =>
       row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
 }
@@ -394,7 +397,7 @@ function eligibleGmailRows(gmail: GmailSource) {
 function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [], keyOf = gmailMailbox) {
   const eligible = eligibleGmailRows(gmail);
   const sent = eligible.filter(row => row.direction === 'sent');
-  const owner = new Set([...(gmail.account === null ? [] : [gmail.account]), ...ownerAddresses,
+  const owner = new Set([...(hasConfirmedGmailAccount(gmail) && gmail.account !== null ? [gmail.account] : []), ...ownerAddresses,
     ...sent.map(row => row.from)]);
   const participants = gmailParticipants(owner, keyOf);
   const { isOwner, roster } = participants;
@@ -422,6 +425,6 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [],
 
 export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   reviewAccountKey,
-  messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner,
+  messagesPersonName, messagesRosterKey, hasOwnerPhone, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople, gmailDirectLookup,
   gmailParticipants, gmailMailboxKey, gmailMailboxConflicts, eligibleGmailRows };

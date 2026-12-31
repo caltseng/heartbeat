@@ -11,11 +11,11 @@ import { runArchives } from '../protected/run-request.ts';
 import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/refresh-sheet.ts';
-import { GMAIL_COVERAGE_FILE, readPreviousGmailCoverage, requireNoGmailLoss } from '../sources/gmail-snapshots.ts';
+import { GMAIL_COVERAGE_FILE, requirePublishedGmailKept } from '../sources/gmail-snapshots.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
-import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailBaselines } from './private-refresh-config.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloors } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
 import { captureMuseExports, capturedMuseFiles, museExportFiles } from './muse-refresh.ts';
@@ -452,18 +452,19 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const coverageBaselines = () => refreshCoverageBaselines(config);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
-        const [gmailPreviousFile, ...gmailAdditionalBaselineFiles] = refreshGmailBaselines(config);
+        const gmailPublishedFiles = refreshGmailFloors(config);
+        const gmailPreviousFile = config.recipe.gmailPreviousFile ?? gmailPublishedFiles[0];
         importContactCSV({ ...config.recipe, output: directory, museFiles, nativeMetaFiles: nativeFiles,
-          previousCoverageFiles: coverageBaselines(), gmailPreviousFile, gmailAdditionalBaselineFiles,
+          previousCoverageFiles: coverageBaselines(), gmailPreviousFile, gmailPublishedFiles,
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
         step = 'coverage';
         coveragePassed(path.join(directory, 'preview'), expectCoverageSources);
       });
       const preview = path.join(build, 'preview');
       const gmailLedger = path.join(preview, GMAIL_COVERAGE_FILE);
-      const verifyGmailCoverage = () => requireNoGmailLoss(
-        fileHash(gmailLedger, true) === null ? null : readPreviousGmailCoverage(gmailLedger),
-        refreshGmailBaselines(config).map(readPreviousGmailCoverage), config.recipe.gmailRemovals ?? []);
+      const verifyGmailCoverage = () => requirePublishedGmailKept(
+        fileHash(gmailLedger, true) === null ? undefined : gmailLedger,
+        refreshGmailFloors(config), config.recipe.gmailRemovals);
       step = 'coverage';
       coveragePassed(preview, expectCoverageSources);
       verifyGmailCoverage();

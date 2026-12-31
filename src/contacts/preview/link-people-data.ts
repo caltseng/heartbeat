@@ -1,8 +1,8 @@
-import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
+import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
 import { instagramHandle, instagramHandleGivenName, instagramHandleMatch, instagramHandleText } from '../core/instagram-handles.ts';
-import { initials, memberRef, memberGroupKey, memberChatActivity, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
+import { initials, memberRef, memberGroupKey, memberChatActivity, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner, hasOwnerPhone, messagesOwnerPhones } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { sheetContactsBy, sheetModelAliases, sheetModelContacts } from '../model/preview-sheet.ts';
@@ -62,9 +62,7 @@ graph: ConnectionModel, localPhotos = false) {
   const { nodes, chats, linkEvidence } = graph;
   const photos = connectionPhotoURLs(graph, localPhotos);
   const mailOwner = new Set([...(selfLinks?.ownerAddresses ?? []), ...(graph.gmailDirect?.owner ?? [])].map(mailboxKey));
-  const phoneOwner = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
-    .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
-      normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
+  const phoneOwner = messagesOwnerPhones(observations?.threads);
   const hidden = new Set(selfLinks?.hiddenNames ?? []);
   const modelContacts = sheetModelContacts(snapshot);
   const mergedOwner = sheetAliasOwner(modelContacts, sheetModelAliases(snapshot, modelContacts)?.values(), selfLinks?.ownerName);
@@ -207,8 +205,8 @@ graph: ConnectionModel, localPhotos = false) {
       members.some(member => {
         const name = memberAddressEvidence(member);
         if (!name) return false;
-        const key = comparableName(name), phone = normalized('phone', name);
-        return key === selfLinks?.ownerName || hidden.has(key) || mailOwner.has(mailboxKey(name)) || (phone && phoneOwner.has(phone));
+        const key = comparableName(name);
+        return key === selfLinks?.ownerName || hidden.has(key) || mailOwner.has(mailboxKey(name)) || hasOwnerPhone(phoneOwner, name);
       })) continue;
     const dated = node.chats.flatMap(id => {
       const chat = byChat.get(id);

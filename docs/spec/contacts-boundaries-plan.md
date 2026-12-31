@@ -60,6 +60,9 @@ Use a fresh fake-Sheet reader, not the write response or browser cache: one appl
 creation, zero unintended writes, and no false success. Migrate only those two household
 callers; retire superseded retry logic once parity holds. Preserve existing pending-state
 interpretation, and roll back code without replaying an unresolved write.
+*Disposition:* [#424](https://github.com/caltseng/heartbeat/pull/424) and
+[#427](https://github.com/caltseng/heartbeat/pull/427) cover this; a readable
+intervening-edit test closes the gap.
 
 **HB3 — Keep journal ownership; defer publication changes.** Review after HB1/HB2
 dispositions are known; no need to import their contracts. Prioritize the helper journal:

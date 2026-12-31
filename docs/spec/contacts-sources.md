@@ -112,21 +112,21 @@ inspect the printed counts. Only share `photoCoverage.byRing` from the resulting
 scope, `gmail-metadata-v1` connector. This route authorizes no MBOX, content,
 broader scopes or browser reuse.
 
-- No `messages.list` query: filter sent time locally without stopping at older
-  dates. Exclude drafts; include spam/trash.
-- Unexpected fields, content/MIME, malformed senders or unsupported dates reject
-  the page; fix input or review parser changes before retrying.
-- Key events by account/message ID and keep recipient roles. Thread IDs aren't
-  rosters; RFC IDs aren't cross-account keys. No `internalDate` or import-time
-  fallback. Explicit self addresses; absent headers and hidden BCC stay unknown.
+- Unfiltered `messages.list`; filter sent dates locally without early stops.
+  Exclude drafts; include spam/trash.
+- Reject pages with unexpected fields, content/MIME, invalid senders or dates;
+  fix input or review parser changes before retrying.
+- Key by account/message ID; retain recipient roles. Thread IDs aren't
+  rosters; RFC IDs aren't cross-account keys. No date fallback. Require explicit
+  self addresses; absent headers and hidden BCC stay unknown.
 - Thread kind defaults unknown. Direct requires reviewed complete rosters.
   List/precedence means bulk; Auto-Submitted means automated. Interpersonal
   classification requires `interpersonalIds`, not labels.
 - Resume binds policy/period/self/review/page size; only `maxPages` changes.
   `resyncRequired`: drop `previous` and rescan; 401/403 before observations
   means `requires_setup`.
-- Partial only (exit 2 or 1). History sync, deletion and label reconciliation
-  need CONTACTS-021/032 review; label changes aren't messages.
+- Partial (exit 2 or 1). History sync, deletion and label reconciliation
+  require CONTACTS-021/032 review.
 
 ### Official `gwscli` metadata retrieval
 
@@ -137,26 +137,30 @@ No `payload.headers` or `--fields` in 1.0.6. People mail only, via
 - Sent: `{in:sent from:me} after:YYYY/MM/DD before:YYYY/MM/DD -category:promotions -category:social -category:updates -category:forums -in:spam -in:trash`
 - `--sheet` addresses (no businesses or owner), batched within 1000 characters: `{from:a to:a from:b to:b} <same window and exclusions>`
 
-Newest first, only the first thread showing each address gets `gmail get_thread
---messageFormat METADATA_ONLY`: one read per person. Long threads (summaries
-show five messages) hiding a matched address are read. Run-chain threads are
-never reread; `--saved-gmail` ones only when search shows a newer message.
-Ordering by latest activity can leave a date one thread stale.
+Use `gmail get_thread --messageFormat METADATA_ONLY` once per person, newest
+matching thread first. Read long threads hiding matches beyond five messages.
+Never reread run-chain threads; reread `--saved-gmail` only for newer messages.
+Latest-first ordering can leave dates one thread stale.
 
-Content stops the run unsaved. Save responses verbatim with digests in
+
+Content stops the run unsaved. Keep verbatim responses and digests in
 `gmail-gwscli-metadata.json`. Retry search twice; stop after two consecutive
-failures. Report threads by query type, contact coverage, reads saved against
-both plans, and remaining runs. `--seed-from` needs separate approval, an empty
-sibling folder and digest-verified predecessors. Exit 2 lists unfinished work.
+failures. Report threads by query type, contacts covered, read savings against
+both plans, and remaining runs. Separately approve `--seed-from` with an
+empty sibling and digest-verified predecessors. Exit 2 lists unfinished work.
 Never retry `omittedContent`, even via Takeout.
 
-Repeat `--gmail` with ledgers or their parent folder. Merge by message ID;
-conflicting facts fail. Losing threads, names or latest date against saved
-inputs, `--gmail-previous` or `gmail-coverage.json` requires `--gmail-remove`.
-Keep `date` (not `internalDate`), labels and sender/To/Cc/Bcc. SENT or owner
-sender means sent; other senders mean received. Exclude drafts and out-of-window
-mail; reject content. Within a run, prefer duplicates with dated, known
-attribution (sender and direction); retain both Bcc sets.
+Repeat `--gmail` for ledgers or their parent. Merge confirmed copies by message
+ID; conflicting facts fail. Unconfirmed originals and dates are evidence only:
+no deduplication within a lone confirmed copy or Connections naming.
+Threads, names and recency cannot regress without `--gmail-remove`.
+To correct a legacy manifest floor, pass its `contact-import.json` as
+`--gmail-previous` with the original inputs. Require matching digests and
+coverage replay; published floors still apply.
+Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or
+account sender means sent; otherwise received. Exclude drafts and
+out-of-window messages; reject content. Within a run, prefer duplicates with
+dated, known attribution (sender and direction); retain both Bcc sets.
 
 ### Local Gmail Takeout import
 
@@ -170,8 +174,8 @@ IDs stop the merge.
 ### Gmail names
 
 Native v2 saves From/To/Cc names in `headerNames`. gwscli reads
-`addressDisplayNames` with its original provenance; count and drop names for
-addresses absent from the message. Latest human name wins unless
+`addressDisplayNames` with provenance; count and drop names for absent
+addresses. Latest human name wins unless
 `--gmail-names` supplies a Google Contacts name. For a signed-out Contacts
 scope use `gwscli auth login people search_contacts`.
 

@@ -713,6 +713,101 @@ test('offline review path writes candidates, saves owner bindings and rebuilds w
   assert.deepEqual(fs.readdirSync(csvOut), [], 'failed rebuilds publish nothing');
 });
 
+test('a Sheet refresh holds a saved People link when its contact gains the captured owner phone', t => {
+  const folder = tempFolder(t, 'messages-owner-phone-review-');
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const before = sheet();
+  const capture = batch('run-a', runA, [{ id: 'owner', phones: ['202-555-0199'] }]);
+  const owner = capture.conversations[0].participantMetadata[0];
+  owner.isSelf = true;
+  owner.selfRoleEvidence = 'Fixture owner role';
+  const gmailFile = save('gmail.json', { dataClass: 'private', source: 'email', account: 'owner@example.invalid',
+    retrievedAt: now, asOf: now, coverage: { start: now, end: now, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['cy@example.invalid'], cc: [] }] });
+  const reviewedSheetFile = save('before.json', before);
+  const options = { output, gmailFile, observationsFile: save('capture.json', capture) };
+  const prior = loadContactImport({ ...options, sheetFile: reviewedSheetFile });
+  const contact = prior.snapshot.contacts.find(row => row.id === 'c-cy');
+  assert.ok(contact);
+  const peopleLinksFile = save('people-links.json', { schemaVersion: 3, dataClass: 'private',
+    kind: 'owner-confirmed-people-links', confirmedAt: now, inputs: prior.linkReviewEvidence, rejections: [],
+    people: [{ displayName: contact.displayName, members: [{ source: 'google-contacts', sourceKey: contact.sourceKey },
+      { source: 'gmail', address: 'cy@example.invalid' }] }] });
+  const after = structuredClone(before);
+  after.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550199' }];
+  const imported = loadContactImport({ ...options, sheetFile: save('after.json', after), reviewedSheetFile, peopleLinksFile });
+  assert.deepEqual(imported.sheetReviewReceipt.needsAttention, [{ kind: 'People link', label: 'Cy Saved' }]);
+  assert.deepEqual(imported.peopleLinks.people, []);
+  assert.doesNotThrow(() => contactSnapshotGraph(imported));
+});
+
+test('saved People links hold a source account that matches the captured owner phone', t => {
+  const folder = tempFolder(t, 'messages-owner-phone-source-');
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const capture = batch('run-a', runA, [{ id: 'owner', phones: ['202-555-0199'] }]);
+  const owner = capture.conversations[0].participantMetadata[0];
+  owner.isSelf = true;
+  owner.selfRoleEvidence = 'Fixture owner role';
+  const participants = ['+12025550199', 'Owner Account Alias', 'Peer Fixture'];
+  const muse = { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'messenger', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: participants.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `fixture-${index}`,
+      participants: [{ id: index === 2 ? '41001' : '41000', name }], reportedLatestSentAt: now, nativeEvidenceVerified: false })) };
+  const museFile = save('muse.json', muse);
+  const options = { output, sheetFile: save('sheet.json', sheet()), museFiles: [museFile],
+    observationsFile: save('capture.json', capture) };
+  const prior = loadContactImport(options);
+  const [cy, bo] = ['c-cy', 'c-bo'].map(id => prior.snapshot.contacts.find(row => row.id === id));
+  assert.ok(cy && bo);
+  const confirmation = ({ displayName, sourceKey }: typeof cy, index: number) => ({ displayName, members: [
+    { source: 'google-contacts', sourceKey },
+    { source: 'messenger', reportedChatId: `fixture-${index}`, participantIndex: 0, participantName: participants[index] }
+  ] });
+  const peopleLinksFile = save('people-links.json', { schemaVersion: 3, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: prior.linkReviewEvidence, rejections: [],
+    people: [confirmation(cy, 1), confirmation(bo, 2)] });
+  const imported = loadContactImport({ ...options, peopleLinksFile });
+  assert.deepEqual(imported.reviewAttention, [{ kind: 'Confirmation', label: cy.displayName, reason: 'conflict' }]);
+  const upgraded = save('upgraded.json', imported.migratedPeopleLinks);
+  const refreshed = save('refreshed.json', { ...muse, retrievedAt: runA, records: muse.records.slice(1) });
+  const retained = { ...options, museFiles: [refreshed], reviewedMuseFiles: [museFile] };
+  const refreshedLinks = save('refreshed-links.json', { schemaVersion: 3, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: loadContactImport(retained).linkReviewEvidence, rejections: [],
+    people: [confirmation(cy, 1), confirmation(bo, 2)] });
+  const refreshedImport = loadContactImport({ ...retained, peopleLinksFile: refreshedLinks });
+  const refreshedUpgrade = save('refreshed-upgrade.json', refreshedImport.migratedPeopleLinks);
+  for (const [result, hasPhoneLabel] of [
+    [imported, true],
+    [loadContactImport({ ...options, peopleLinksFile: upgraded }), true],
+    [loadContactImport({ ...retained, peopleLinksFile }), false],
+    [refreshedImport, false],
+    [loadContactImport({ ...retained, peopleLinksFile: refreshedUpgrade }), false],
+    [loadContactImport({ ...retained, peopleLinksFile: upgraded }), false]
+  ] as const) {
+    assert.deepEqual(result.peopleLinks.people.map(person => person.displayName), [bo.displayName]);
+    assert.deepEqual(result.reviewAttention.map(item => item.label), [cy.displayName]);
+    assert.equal(result.mailboxReviewRefs.size, 0);
+    assert.deepEqual(result.savedPeople.map(person => person.displayName).sort(), [bo.displayName, cy.displayName]);
+    const graph = contactSnapshotGraph({ ...result, muse: result.graphMuse });
+    const owners = graph.nodes.filter(node => node.isOwner);
+    if (hasPhoneLabel) assert.equal(owners.length, 1);
+    assert.ok(owners.every(node => node.sheetContactKey === undefined));
+    assert.deepEqual(graph.nodes.filter(node => node.confirmed).map(node => node.sheetContactKey), [bo.sourceKey]);
+  }
+});
+
 test('removing only a competing number preserves a reviewed group slot', (t: Parameters<typeof tempFolder>[0]) => {
   const folder = tempFolder(t, 'messages-multiple-numbers-');
   const numbers = ['+12025550100', '+12025550102'];

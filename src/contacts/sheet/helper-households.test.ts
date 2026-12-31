@@ -392,6 +392,43 @@ test('stale household drafts and unreviewed moves do not write, even on repeated
   assert.equal(sheet.writes.length, 1);
 });
 
+test('readable: an intervening Sheet edit holds the draft until it is reapplied over the current household', async t => {
+  const values = readableContactRows(contacts(), new Map([['hh-one', 'Fixture One']]));
+  const label = values[0].indexOf(HOUSEHOLD_NAME_COLUMN);
+  const sheet = fakeSheet({ initialContacts: values }), definitions = sheet.tabs.get(HOUSEHOLDS_TAB)!.values;
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const save = async (editRequest: Record<string, unknown>) => {
+    const origin = `http://127.0.0.1:${port}`;
+    const { generation } = (await api(port, 'GET', '/v1/households/check', undefined, origin)).body;
+    return (await api(port, 'POST', '/v1/households/commit', { generation, openingContact: 'contact-a',
+      creationId: '44444444-4444-4444-8444-444444444444', edit: { kind: 'household-edit', ...editRequest } }, origin)).body;
+  };
+  const draft = { householdId: 'hh-one', name: 'Fixture One', notes: 'Draft note', members: ['contact-a', 'contact-b'],
+    before: { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] } };
+  const intervened = contacts();
+  intervened[2][7] = '';
+  values.splice(0, values.length, ...readableContactRows(intervened, new Map([['hh-one', 'Fixture Renamed']])));
+  definitions[1][1] = 'Fixture Renamed';
+
+  const held = await save(draft);
+  assert.equal(held.notWritten, true);
+  assert.deepEqual(held.household, { id: 'hh-one', name: 'Fixture Renamed', notes: '', members: ['contact-a'] });
+  assert.deepEqual(await save(draft), held, 'repeating an ordinary Save does not overwrite the Sheet');
+  assert.equal(sheet.writes.length, 0);
+
+  [values[1], values[3]] = [values[3], values[1]];
+  const { id: _id, ...current } = held.household;
+  const applied = await save({ ...draft, before: current });
+  assert.equal(applied.state, 'saved', applied.message);
+  assert.equal(sheet.writes.length, 1);
+  assert.deepEqual((await api(port, 'GET', '/v1/households?contact=contact-b')).body.households,
+    [{ id: 'hh-one', name: draft.name, notes: draft.notes, members: draft.members }]);
+  const id = values[0].indexOf('Contact ID');
+  assert.deepEqual(values.filter(row => row[id] === 'contact-a' || row[id] === 'contact-b').map(row => row[label]),
+    [draft.name, draft.name]);
+});
+
 test('a household write to a moved contact row is not confirmed or offered for Undo', async t => {
   const values = contacts();
   const sheet = fakeSheet({ initialContacts: values, beforeWrite: async () => {

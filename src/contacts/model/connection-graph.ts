@@ -10,14 +10,14 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupRev
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
 import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAccountKey, chatReviewNameKey, legacyChatReviewKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople, gmailParticipants, gmailMailboxKey, gmailMailboxConflicts,
-  messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
+  messagesRosterKey, hasOwnerPhone, messagesOwnerPhones, messagesSelfParticipants, messagesOwner, messagesGroupPeer, messagesPersonName,
   reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
 import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
 import { instagramHandle, instagramHandleMatch, instagramPairNames } from '../core/instagram-handles.ts';
 import { localDate } from '../core/period.ts';
-import { gmailAddressNames } from '../sources/gmail-metadata.ts';
+import { gmailAddressNames, hasConfirmedGmailAccount } from '../sources/gmail-metadata.ts';
 import { maxDay, whatsappChatDate, whatsappMemberDate } from '../sources/whatsapp-metadata.ts';
 import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -89,10 +89,11 @@ type ConnectionProjectionOptions = ConnectionOptions & {
   originalPeople?: ReadonlyMap<ReviewedPerson, readonly ReviewedPerson[]>;
 };
 
-function createConnectionContext(options: ConnectionProjectionOptions) {
+function createConnectionContext(options: ConnectionProjectionOptions, checkRetainedOwnerAccounts: boolean) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
-    gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null, separateRosterSlots, sheetAliases,
+    gmail: gmailEvidence = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null, separateRosterSlots, sheetAliases,
     participantIdentities = null, collectLinkEvidence = false, mailboxReviewRefs = new Set<string>() } = options;
+  const gmail = gmailEvidence && hasConfirmedGmailAccount(gmailEvidence) ? gmailEvidence : null;
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
   const dayOf = (value: string | null | undefined): string | null => {
@@ -152,7 +153,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const contactEmailKey = contacts?.some(contact => contact.sheet) ? mailboxKey : emailKey;
   const contactFor = contactLookup(contacts ?? [], contactEmailKey);
   const linkEvidence: ConnectionModel['linkEvidence'] = collectLinkEvidence ? new Map() : undefined;
-  const reviewAccounts = collectLinkEvidence || peopleLinks?.stableReview ? new Map<ChartMember, string>() : null;
+  const reviewAccounts = collectLinkEvidence || peopleLinks?.stableReview || checkRetainedOwnerAccounts ? new Map<ChartMember, string>() : null;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, promotedApprovals, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, contactPortraitKeys, photoSources, contactForNode, ownerContacts,
@@ -839,7 +840,7 @@ function collectTextEntries(context: ConnectionContext, buildAt: string) {
     const name = directName(evidence), keyName = comparableName(name);
     const linked = exact ?? reviewed;
     const unlinked = !linked && !(capturedContact && isOwner(capturedContact)) && keyName !== ownerName &&
-      !participant?.phones.some(phone => ownerPhones.has(messagesPhoneKey(phone))) &&
+      !participant?.phones.some(phone => hasOwnerPhone(ownerPhones, phone)) &&
       (name || participant?.phones.length);
     const end = evidence?.observedThrough ?? observations.period?.end;
     const latestEntry = latest.get(thread), latestDay = latestEntry?.day ?? null;
@@ -1503,9 +1504,19 @@ function collectGmailEntries(context: ConnectionContext) {
 
 type ReviewedPerson = NonNullable<ConnectionOptions['peopleLinks']>['people'][number];
 type ConflictingPerson = (person: ReviewedPerson) => void;
-interface ReviewConflicts { onSheetConflict?: ConflictingPerson; onMailboxConflict?: ConflictingPerson }
+interface ReviewConflicts {
+  retainedPhoneAccounts?: ReadonlySet<string>;
+  onSheetConflict?: ConflictingPerson;
+  onMailboxConflict?: ConflictingPerson;
+  onOwnerPhoneConflict?: ConflictingPerson;
+}
 
-function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMailboxConflict }: ReviewConflicts = {}) {
+function entryHasOwnerPhone(phones: ReadonlySet<string>, entry: ConnectionContext['entries'][number]) {
+  return entry.platform !== 'groupme' && hasOwnerPhone(phones, entry.name);
+}
+
+function joinConfirmedPeople(context: ConnectionContext,
+  { retainedPhoneAccounts, onSheetConflict, onMailboxConflict, onOwnerPhoneConflict }: ReviewConflicts = {}) {
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Join confirmed identities without using display photos as identity evidence. Preserve legacy Facebook pairing conflicts.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
@@ -1524,9 +1535,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const literalOwners = onMailboxConflict && context.contactEmailKey === mailboxKey && workspaceReview ?
     exactAddressOwners(contacts ?? []) : null;
   const ownerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner];
-  const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
-    .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
-      normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
+  const ownerPhones = messagesOwnerPhones(context.observations?.threads);
   const owner = { emails: new Set(ownerAddresses.map(mailboxKey)), phones: ownerPhones };
   const literalGmail = onMailboxConflict && context.gmail && (() => {
     const ownerName = context.selfLinks?.ownerName;
@@ -1539,6 +1548,10 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const literalOwnerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...literalGmail?.owner ?? []];
   const literalOwner = { emails: new Set(literalOwnerAddresses.map(emailKey)), phones: ownerPhones, keyOfEmail: emailKey };
   const people = peopleLinks?.people ?? [];
+  const phoneOwnerRoots = new Set(people.length && ownerPhones.size ? entries.flatMap(entry => {
+    const account = context.reviewAccounts?.get(entry.member);
+    return (entryHasOwnerPhone(ownerPhones, entry) || account && retainedPhoneAccounts?.has(account)) ? [find(entry.key)] : [];
+  }) : []);
   const contactsBySource = new Map((contacts ?? []).map(contact => [contact.sourceKey, contact]));
   const contactForKey = (key: string) =>
     (peopleLinks?.stableReview ? context.sheetAliases?.get(key)?.contact : undefined) ?? contactsBySource.get(key);
@@ -1546,6 +1559,22 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const isNativeOwner = (entry: typeof entries[number] | undefined) =>
     entry?.platform !== 'gmail' && !!entry?.name && owner.emails.has(mailboxKey(entry.name));
   function joinPerson(person: typeof people[number], detectMailboxOnly = false) {
+    const holdOwnerPhone = () => {
+      if (!detectMailboxOnly) {
+        requireValue(onOwnerPhoneConflict, 'A confirmed person includes one of your own phone entries.');
+        onOwnerPhoneConflict(person);
+      }
+      return false;
+    };
+    const stableEntries = person.identity?.accounts.flatMap(account => byAccount.get(account) ?? []);
+    if (phoneOwnerRoots.size) {
+      const sourceEntries = stableEntries ?? person.members.flatMap(member => {
+        if (member.source === 'google-contacts') return [];
+        const entry = byRef.get(memberRef(member));
+        return entry ? [entry] : [];
+      });
+      if (sourceEntries.some(entry => phoneOwnerRoots.has(find(entry.key)))) return holdOwnerPhone();
+    }
     const anchor = person.members.find(member => member.source === 'google-contacts');
     const contact = anchor && contactForKey(anchor.sourceKey);
     const anchorKey = contact?.sourceKey;
@@ -1574,7 +1603,6 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       if (detectMailboxOnly && person.members.some(member => member.source === 'gmail' &&
         gmailOwner.isOwner(member.address) && literalGmail?.correspondents.has(member.address))) return true;
     }
-    const stableEntries = person.identity?.accounts.flatMap(account => byAccount.get(account) ?? []);
     if (person.identity && (person.identity.accounts.some(account => !byAccount.has(account)) || stableEntries.some(isNativeOwner)))
       return detectMailboxOnly ? false : hold();
     const legacyEntries = stableEntries && person.carriedLegacy ? new Set(stableEntries) : null;
@@ -1608,6 +1636,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       return [find(entry.key)];
     }).concat(stableEntries?.map(entry => find(entry.key)) ?? []))];
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
+    if (roots.some(root => phoneOwnerRoots.has(root))) return holdOwnerPhone();
     // GroupMe members bind by user ID alone, so two of them must never merge participants of one chat even without an anchor.
     if (person.members.some(member => member.source === 'google-contacts' || member.source === 'groupme' || member.source === 'whatsapp')) {
       const rootsInChat = new Map<string, Set<string>>();
@@ -1716,9 +1745,15 @@ function observedNameKeys(context: ConnectionContext, entry: ConnectionContext['
   return [originalName ?? entryName(entry), observed].map(comparableName).filter(Boolean);
 }
 
+const nameInferencePhoneKey = (value: string) => capturedPhoneKey(value) ?? value.replace(/\D/g, '');
+
+// Even invalid digits from a self-marked slot can block a name join; they never identify the owner.
+const nameJoinBlockedPhones = (threads: TextObservations['threads']) =>
+  new Set(messagesSelfParticipants(threads).flatMap(row => row.phones.map(nameInferencePhoneKey)).filter(Boolean));
+
 function savedAddressKeys(contact: Pick<SavedContact, 'addresses'> | null | undefined) {
   return new Set((contact?.addresses ?? []).flatMap(({ type, value }) => {
-    const key = type === 'phone' ? capturedPhoneKey(value) ?? value.replace(/\D/g, '') :
+    const key = type === 'phone' ? nameInferencePhoneKey(value) :
       type === 'email' ? mailboxKey(value) : null;
     return key ? [`${type}:${key}`] : [];
   }));
@@ -1727,7 +1762,7 @@ function savedAddressKeys(contact: Pick<SavedContact, 'addresses'> | null | unde
 function entryAddressKeys(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
   const keys: string[] = [];
   const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey) ??
-    (entry.platform === 'messages' && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
+    (entry.platform === 'messages' && entry.name ? `phone:${nameInferencePhoneKey(entry.name)}` : null);
   if (address) keys.push(address);
   for (const phone of context.textNamePhones.get(entry.key) ?? []) {
     const key = capturedPhoneKey(phone);
@@ -1898,6 +1933,7 @@ function joinExplicitNames(context: ConnectionContext) {
   const rootsFor = rejectionRoots(context, entriesByRoot);
   const emails = new Set([...context.selfLinks?.ownerAddresses ?? [], ...context.gmailDirect.owner].map(mailboxKey));
   const phones = messagesOwnerPhones(context.observations?.threads);
+  const blockedPhones = nameJoinBlockedPhones(context.observations?.threads);
   const businessNames = new Set(context.selfLinks?.businessNames);
   const addressOwners = exactAddressOwners(contacts ?? [], context.contactEmailKey, capturedPhoneKey);
   const sheetOwnersByName = indexContactNames((contacts ?? []).filter(contact => contact.sheet), context.sheetAliasNames, comparableName);
@@ -1917,6 +1953,7 @@ function joinExplicitNames(context: ConnectionContext) {
     if (sheet.size > 1 || [...names].some(name => name === context.selfLinks?.ownerName ||
         separate.has(fullNameKey(name) ?? name) || businessNames.has(name) || contact && context.hiddenNames.has(name)) ||
         contact && (contact === context.mergedOwner || contact.business ||
+          contact.addresses.some(({ type, value }) => type === 'phone' && blockedPhones.has(nameInferencePhoneKey(value))) ||
           !reviewContactAllowed(contact, context.selfLinks?.ownerName, context.hiddenNames, { emails, phones }))) return false;
     if (contact) {
       const originalKeys = new Set([...(comparableName(contact.displayName) === targetName ? [contact.sourceKey] : []),
@@ -1971,7 +2008,8 @@ function joinExplicitNames(context: ConnectionContext) {
         const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey);
         const owners = addressOwners.get(address);
         if (owners && (owners.size > 1 || !owners.has(contact.sourceKey)) ||
-          mailboxKey(entry.name) !== null && emails.has(mailboxKey(entry.name)) || phones.has(messagesPhoneKey(entry.name ?? '')) ||
+          mailboxKey(entry.name) !== null && emails.has(mailboxKey(entry.name)) ||
+          entry.name && blockedPhones.has(nameInferencePhoneKey(entry.name)) ||
           context.textNamePhones.get(entry.key)?.some(phone => {
             const key = capturedPhoneKey(phone);
             return !key || phones.has(key) || addressOwners.has(`phone:${key}`);
@@ -2092,10 +2130,10 @@ function joinUniqueFullNames(context: ConnectionContext) {
   const businessNames = new Set(selfLinks?.businessNames), businessKeys = nameKeys(selfLinks?.businessNames);
   const ownerName = fullNameKey(selfLinks?.ownerName);
   const ownerMail = new Set([...selfLinks?.ownerAddresses ?? [], ...context.gmailDirect.owner].map(mailboxKey));
-  const ownerPhones = messagesOwnerPhones(context.observations?.threads);
+  const blockedPhones = nameJoinBlockedPhones(context.observations?.threads);
   const addressOwners = exactAddressOwners(contacts ?? [], mailboxKey, capturedPhoneKey);
   const ownerAddress = (address: string) => address.startsWith('email:') ? ownerMail.has(address.slice('email:'.length)) :
-    address.startsWith('phone:') && ownerPhones.has(address.slice('phone:'.length));
+    address.startsWith('phone:') && blockedPhones.has(address.slice('phone:'.length));
   const gmailLabels = new Map<string, Map<string, string>>();
   const recordGmailName = (address: string, label: string) => {
     const key = mailboxKey(address), name = fullNameKey(label) ?? comparableName(label);
@@ -2163,7 +2201,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
     for (const username of context.instagramUsernameKeys.get(entry.key) ?? [])
       addIdentity(instagramUsername, username);
     const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey) ??
-      (messages && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
+      (messages && entry.name ? `phone:${nameInferencePhoneKey(entry.name)}` : null);
     if (address) fact.addresses.add(address);
     if (textPhones) {
       if (entry.key === `messages|${entry.chat.id}|direct`) fact.textNames++;
@@ -3215,19 +3253,10 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     inferredRoots.has(root) && !preservesPortrait(root) && !retainedContact(root, person);
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]
     .map(context.contactEmailKey).filter(Boolean));
-  const owner = context.ownerContacts, ownerPhones = new Set<string>();
-  const ownerPhoneKey = (value: string) => {
-    const national = value.replace(/[\s().-]/g, '');
-    return normalized('phone', value) ?? (/^\d{7,15}$/.test(national) ? national : null);
-  };
-  for (const thread of context.observations?.threads ?? []) for (const participant of thread.participants ?? []) {
-    if (participant.isSelf !== true) continue;
+  const owner = context.ownerContacts, ownerPhones = messagesOwnerPhones(context.observations?.threads);
+  for (const participant of messagesSelfParticipants(context.observations?.threads)) {
     const contact = context.phoneContact(participant.phones);
     if (contact) owner.add(contact);
-    for (const value of participant.phones) {
-      const key = ownerPhoneKey(value);
-      if (key) ownerPhones.add(key);
-    }
   }
   const ownerRoots = new Set<string>();
   const boundWithoutAliasEvidence = new Set<SavedContact>();
@@ -3248,7 +3277,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   for (const entry of context.entries) {
     if (entry.platform === 'groupme' || !entry.name) continue;
     const root = find(entry.key), person = personFor(root);
-    if (ownerMails.has(context.contactEmailKey(entry.name)) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
+    if (ownerMails.has(context.contactEmailKey(entry.name)) || entryHasOwnerPhone(ownerPhones, entry)) ownerRoots.add(root);
     const original = exactRoot(entry.key);
     // An added mailbox still counts as a separate owner for ambiguity, but cannot supply a portrait.
     const photoOwner = inferredRoots.has(root) && original !== exactRoot(root) ? original : person;
@@ -3636,7 +3665,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
 
 function connectionModel(options: ConnectionProjectionOptions, conflicts?: ReviewConflicts): ConnectionModel {
   const buildAt = options.buildAt ?? new Date().toISOString();
-  const context = createConnectionContext(options);
+  const context = createConnectionContext(options, Boolean(conflicts?.retainedPhoneAccounts?.size));
   collectMuseEntries(context, Date.parse(buildAt));
   const { titleGroups, owner } = collectTextEntries(context, buildAt);
   collectWhatsAppEntries(context, options.whatsapp, buildAt);
@@ -3648,7 +3677,9 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
       for (const member of person.members) if (member.source !== 'google-contacts') mailboxReviewRefs.add(memberRef(member));
     const peopleLinks = { ...options.peopleLinks, people: options.peopleLinks.people.filter(person => !held.has(person)) };
     // Recollect address evidence without the held members before validating any other approvals.
-    return connectionModel({ ...options, buildAt, peopleLinks, mailboxReviewRefs }, { onSheetConflict: conflicts.onSheetConflict });
+    return connectionModel({ ...options, buildAt, peopleLinks, mailboxReviewRefs },
+      { retainedPhoneAccounts: conflicts.retainedPhoneAccounts, onSheetConflict: conflicts.onSheetConflict,
+        onOwnerPhoneConflict: conflicts.onOwnerPhoneConflict });
   }
   // Keep the group's link evidence separate from display-name joins in the chart.
   const groupEvidence = groupReviewEvidence(context);
@@ -3759,7 +3790,8 @@ function contactSnapshotGraph({ snapshot, observations, whatsapp, muse, photos, 
       if (conflicts && original.size) {
         const report = (onConflict?: ConflictingPerson): ConflictingPerson | undefined => onConflict &&
           (person => (original.get(person) ?? [person]).forEach(onConflict));
-        conflicts = { onSheetConflict: report(conflicts.onSheetConflict), onMailboxConflict: report(conflicts.onMailboxConflict) };
+        conflicts = { ...conflicts, onSheetConflict: report(conflicts.onSheetConflict), onMailboxConflict: report(conflicts.onMailboxConflict),
+          onOwnerPhoneConflict: report(conflicts.onOwnerPhoneConflict) };
       }
     }
   }

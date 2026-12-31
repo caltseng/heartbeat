@@ -30,10 +30,11 @@ rosters) and nicknames. Missing eligible name activity fails.
 
 ### Saved Review links decisions
 
-V4 pairs accounts or chat/participant evidence (not names) with Sheet Contact
-IDs across refreshes and renames. **Saved links to check** lists missing, split,
-unverified or conflicting pairs. Joint confirmations stay together; independent
-decisions still apply.
+V4 links accounts or chat evidence (not names) to Sheet Contact IDs across
+refreshes and renames. **Saved links to check** lists missing, split, unverified
+or conflicting pairs. V3 and v4 owner-phone matches stay saved but inactive,
+even when only retained Muse ties the account to the phone. Joint confirmations
+stay together; independent choices still apply.
 
 To upgrade v3, rebuild against original inputs with `--people-links "<old-file>"`.
 Heartbeat verifies, preserves the original and writes reusable

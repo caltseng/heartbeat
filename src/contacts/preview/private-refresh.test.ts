@@ -287,6 +287,23 @@ test('a refresh never publishes less Gmail than the targets already show', async
   }
 });
 
+test('a saved Gmail migration manifest cannot replace newer published coverage', async t => {
+  const f = fixture(t);
+  const merged: { threads: number | null; messages: number; namedAddresses: number; latestActivity: string | null } =
+    { threads: null, messages: 0, namedAddresses: 0, latestActivity: null };
+  const prior = f.write('prior-import.json', { gmail: { coverageComparison: { merged } } });
+  f.config.recipe.args.push('--gmail-previous', prior);
+  const published = path.join(f.targets[1], 'gmail-coverage.json');
+  const newer = { ...merged, threads: 1, messages: 1 };
+  fs.writeFileSync(path.join(f.targets[0], 'gmail-coverage.json'),
+    JSON.stringify({ kind: 'heartbeat-gmail-coverage', schemaVersion: 2, merged }));
+  fs.writeFileSync(published, JSON.stringify({ kind: 'heartbeat-gmail-coverage', schemaVersion: 2, merged: newer }));
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => assert.fail('Browser verification ran after Gmail coverage dropped') }),
+  { code: 'gmail_coverage_dropped' });
+  assert.deepEqual(read(published).merged, newer);
+});
+
 function gmailFixture(f: ReturnType<typeof fixture>) {
   const account = 'owner@example.invalid', latestActivity = '2026-11-24T10:00:00.000Z';
   f.write('gmail.json', { schemaVersion: 2, dataClass: 'private', kind: 'gmail-native-metadata-evidence',
@@ -446,6 +463,17 @@ test('a CSV-only refresh accepts the gate report without covered sources', async
   } });
   assert.equal(f.receipts().status, 'published');
   assert.ok(f.targets.every(target => fs.existsSync(path.join(target, 'dashboard.html'))));
+});
+
+test('a refresh rechecks Gmail coverage that changed after the build', async t => {
+  const f = fixture(t), configFile = f.configFile();
+  const published = path.join(f.targets[1], 'gmail-coverage.json');
+  const coverage = '{"schemaVersion":2,"kind":"heartbeat-gmail-coverage","merged":{"threads":1,"messages":1,"namedAddresses":0,"latestActivity":null}}';
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser: async () => {
+    fs.writeFileSync(published, coverage);
+  } }), { code: 'gmail_coverage_dropped' });
+  assert.equal(fs.readFileSync(published, 'utf8'), coverage);
+  assert.ok(f.targets.every(target => !fs.existsSync(path.join(target, 'dashboard.html'))));
 });
 
 test('private refresh rejects a changed built renderer even with a matching CSP hash', async t => {

@@ -5,10 +5,14 @@ import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { fakeGmail } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
-import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
+import { gmailAddressNames, readGmailMetadata, type GmailRow } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { buildCoverageLedger } from '../preview/coverage-ledger.ts';
+import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import { loadContactImport } from '../model/contact-import.ts';
+import { wrappedReport } from '../reports/wrapped.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import { retrieveGmailMetadata } from './gmail-gwscli.ts';
 
@@ -126,8 +130,118 @@ test('existing Gmail copies keep the latest name when it returns to an earlier v
     ])));
     return file;
   });
+
   const { gmail } = readGmailSnapshots(copies, 'synthetic');
   assert.equal(gmailAddressNames(gmail, null).get('ada@example.invalid')?.name, 'Ada Fixture');
+});
+
+test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-confirmation-');
+  const write = (name: string, value: unknown) => {
+    const file = path.join(folder, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const at = '2026-11-01T10:00:00Z', alias = 'alias@example.invalid';
+  const confirmed = sent('shared', 't1', 'Ada Fixture <ada@example.invalid>', at);
+  const overlap = sent('shared', 't1', 'Conflicting Fixture <ada@example.invalid>', at);
+  overlap.message.payload.headers[0].value = `Unconfirmed Alias <${alias}>`;
+  const extra = sent('extra', 't2', 'Bo Fixture <bo@example.invalid>', '2026-11-24T10:00:00Z');
+  extra.message.payload.headers[0].value = `Unconfirmed Alias <${alias}>`;
+  const older = '2026-11-20T00:00:00.000Z', newer = '2026-11-25T00:00:00.000Z';
+  const raw = snapshot('private', newer, [overlap, extra, extra]);
+  const unconfirmed = write('unconfirmed', { ...raw, retrieval: { ...raw.retrieval, asOf: newer },
+    accountEvidence: 'provider-reported' });
+  const another = write('another', { ...snapshot('private', older, []), accountEvidence: 'provider-reported' });
+  const empty = write('empty', snapshot('private', older, []));
+  const confirmedRaw = snapshot('private', older, [confirmed]);
+  const full = write('full', { ...confirmedRaw, retrieval: { ...confirmedRaw.retrieval, asOf: older } });
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+
+  for (const [index, [files, expectedOwners, count]] of ([
+    [[unconfirmed, empty], [owner], 0],
+    [[empty, unconfirmed], [owner], 0],
+    [[unconfirmed], [], 0],
+    [[another, unconfirmed], [], 0],
+    [[full], [owner], 1],
+    [[full, unconfirmed], [owner], 1],
+  ] as const).entries()) {
+    const output = path.join(folder, `out-${index}`);
+    fs.mkdirSync(output);
+    const options = { input, output, gmailFile: [...files], timeZone: 'UTC' };
+    const imported = loadContactImport(options);
+    const graph = contactSnapshotGraph({ ...imported, exactIdentitiesOnly: true });
+    assert.deepEqual([...graph.gmailDirect.owner], expectedOwners);
+    assert.deepEqual([...graph.gmailDirect.chats.keys()], count ? ['ada@example.invalid'] : []);
+    assert.equal(graph.chats.length, count);
+    assert.equal(gmailAddressNames(imported.gmail, null).get('ada@example.invalid')?.name, count ? 'Ada Fixture' : undefined);
+    assert.equal(imported.gmailComparison.merged.messages, count);
+    assert.equal(imported.gmailComparison.merged.threads, count || null);
+    assert.equal(imported.gmail.coverage.end, expectedOwners.length ? older : null);
+    const wrapped = wrappedReport(imported, graph, { asOf: '2026-12-01T00:00:00Z', timeZone: 'UTC' });
+    assert.deepEqual(wrapped.coverage.gmail,
+      { rows: count, inWindow: count, direct: count, outsideWindow: 0, ineligible: 0, shared: 0, unlinked: 0, duplicates: 0 });
+    const freshness = buildCoverageLedger(imported, graph, '2026-11-26T00:00:00Z')
+      .sources.find(source => source.source === 'gmail');
+    assert.equal(freshness?.asOf, expectedOwners.length ? '2026-11-20' : null);
+    assert.equal(freshness?.nextAction, 'Refresh the saved Gmail metadata.');
+
+    const result = importContactCSV(options);
+    const preview = path.dirname(result.file);
+    const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+    assert.equal(report.gmail.records, count);
+    assert.equal(report.gmail.retrievedAt, expectedOwners.length ? older : null);
+    assert.equal(report.gmail.asOf, count ? older : null);
+    assert.equal(report.gmail.nativeEvidence?.duplicateProviderIdsCollapsed ?? 0, 0);
+    if (files.includes(unconfirmed)) {
+      const saved = imported.gmailComparison.snapshots.find(source => source.retrievedAt === newer);
+      assert.ok(saved);
+      assert.equal(saved.asOf, newer);
+      assert.equal(saved.messages, 0);
+      assert.deepEqual(fs.readFileSync(path.join(preview, saved.file)), fs.readFileSync(unconfirmed));
+    }
+    if (count && files.includes(unconfirmed)) {
+      const legacy = { threads: 2, messages: 2, namedAddresses: 3, latestActivity: '2026-11-24T10:00:00.000Z',
+        participantAddresses: 3, datedMessages: 2 };
+      report.gmail.coverageComparison.merged = legacy;
+      const previousFile = write('legacy-import', report);
+      const legacyFloor = write('legacy-floor', { schemaVersion: 1, kind: 'heartbeat-gmail-coverage', merged: legacy });
+      const migrationOutput = path.join(folder, 'migration');
+      fs.mkdirSync(migrationOutput);
+      const compare = (gmailPreviousFile: string, gmailFile = [full, unconfirmed], gmailPublishedFiles: string[] = [],
+        gmailRemovals: ['threads'] | [] = []) =>
+        loadContactImport({ ...options, output: migrationOutput, gmailFile, gmailPreviousFile, gmailPublishedFiles,
+          gmailRemovals }).gmailComparison.previous;
+      const dropped = (error: unknown) => errorCode(error) === 'gmail_coverage_dropped';
+      assert.deepEqual(compare(previousFile), imported.gmailComparison.merged);
+      assert.throws(() => compare(previousFile, undefined, [legacyFloor]), dropped,
+        'matching summaries do not prove the published floor came from the replayed inputs');
+      const unrelated = { ...imported.gmailComparison.merged, threads: 2 };
+      const published = (schemaVersion: number) => write(`unrelated-${schemaVersion}`,
+        { schemaVersion, kind: 'heartbeat-gmail-coverage', merged: unrelated });
+      assert.throws(() => compare(previousFile, undefined, [published(1)]), dropped);
+      const newerFloor = published(2);
+      assert.throws(() => compare(previousFile, undefined, [legacyFloor, newerFloor]), dropped);
+      assert.deepEqual(compare(previousFile, undefined, [newerFloor], ['threads']), imported.gmailComparison.merged);
+      assert.throws(() => compare(previousFile, [unconfirmed]), dropped, 'missing confirmed original cannot lower the floor');
+      assert.throws(() => compare(legacyFloor), dropped, 'a summary alone cannot prove what was unconfirmed');
+      report.gmail.inputDigest = '0'.repeat(64);
+      assert.throws(() => compare(write('unbound-import', report)), dropped, 'the original digests must match the build');
+
+      const complementary = write('complementary', { ...snapshot('private', newer,
+        [sent('shared', 't1', `Unconfirmed Alias <${alias}>`, at)]), accountEvidence: 'provider-reported' });
+      const split = [full, complementary];
+      const splitImport = loadContactImport({ ...options, output: migrationOutput, gmailFile: split });
+      report.gmail.inputDigest = splitImport.gmail.inputDigest;
+      report.gmail.coverageComparison.snapshots = splitImport.gmailComparison.snapshots;
+      report.gmail.coverageComparison.merged = {
+        threads: 1, messages: 1, namedAddresses: 3, latestActivity: new Date(at).toISOString(),
+        participantAddresses: 3, datedMessages: 1
+      };
+      assert.deepEqual(compare(write('complementary-legacy-import', report), split), splitImport.gmailComparison.merged);
+    }
+  }
 });
 
 // The same synthetic message saved twice: once with full headers, once sparse (no peer, names, labels or direction).
@@ -209,6 +323,32 @@ test('repeated Gmail messages keep what each copy knows and stop on conflicting 
   }
 });
 
+test('adding an unconfirmed copy leaves a single confirmed legacy projection unchanged', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-legacy-confirmation-');
+  const legacy = path.join(folder, 'legacy.json'), unconfirmed = path.join(folder, 'unconfirmed.json');
+  const retrievedAt = '2026-11-20T00:00:00.000Z';
+  const row: GmailRow = { timestamp: '2026-11-01T10:00:00.000Z', direction: 'sent', from: owner, to: ['ada@example.invalid'], cc: [] };
+  const raw = snapshot('synthetic', retrievedAt, []);
+  const { gaps, ...coverage } = raw.coverage;
+  fs.writeFileSync(legacy, JSON.stringify({ dataClass: 'synthetic', source: 'email', account: owner, retrievedAt,
+    coverage, observations: [row, row] }));
+  fs.writeFileSync(unconfirmed, JSON.stringify({ ...raw, accountEvidence: 'provider-reported' }));
+
+  const single = readGmailSnapshots([legacy], 'synthetic');
+  const mixed = readGmailSnapshots([legacy, unconfirmed], 'synthetic');
+  assert.equal(gmailCoverageSummary(mixed.gmail).messages, 2);
+  assert.deepEqual(mixed.gmail.observations, single.gmail.observations);
+  assert.equal(mixed.originals.length, 2);
+
+  const pending = readGmailMetadata(unconfirmed, 'synthetic');
+  const gmailNames = { names: new Map([['ada@example.invalid', new Map([['ada fixture', 'Ada Fixture']])]]),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
+  const model = (gmail: typeof pending | null) =>
+    connectionModel({ observations: null, gmail, gmailNames, timeZone: 'UTC', buildAt: retrievedAt });
+  assert.deepEqual(model(pending).addressNames, model(null).addressNames);
+  assert.equal(model(single.gmail).addressNames.get('ada@example.invalid'), 'Ada Fixture');
+});
+
 test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {
   const folder = tempFolder(t, 'gmail-snapshots-build-'), copies = path.join(folder, 'gmail');
   fs.mkdirSync(copies);
@@ -236,7 +376,8 @@ test('contacts:csv keeps every saved Gmail copy and stops when the merge has les
   assert.deepEqual(rebuilt.gmail.coverageComparison.previous, manifest.gmail.coverageComparison.merged);
 
   const published = path.join(preview, GMAIL_COVERAGE_FILE), third = path.join(folder, 'third');
-  assert.deepEqual(JSON.parse(fs.readFileSync(published, 'utf8')).merged, manifest.gmail.coverageComparison.merged);
+  assert.deepEqual(JSON.parse(fs.readFileSync(published, 'utf8')),
+    { schemaVersion: 2, kind: 'heartbeat-gmail-coverage', merged: manifest.gmail.coverageComparison.merged });
   fs.mkdirSync(third);
   assert.throws(() => importContactCSV({ input, output: third, timeZone: 'UTC', gmailFile: [partial], gmailPreviousFile: published }),
     (error: unknown) => errorCode(error) === 'gmail_coverage_dropped', 'the published coverage summary is a floor too');
