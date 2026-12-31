@@ -206,6 +206,8 @@ test('saved cards and available imports have actionable steps and honest counts 
     coverage: { ...coverage, completeness: 'complete' } });
   const { sources } = workspace([fromSaved, fromComplete]);
   const section = sources.match(/<section class="source-overview" id="data-sources"[^]*?<\/section>/)[0];
+  assert.match(section, />Import guide<\/summary>\s*<p>View saved data offline\.[^<]*Get fresh approval for new access, pairing, scope changes or exceeding limits\./);
+  assert.match(section, /href="https:\/\/github\.com\/caltseng\/heartbeat\/blob\/main\/docs\/privacy\.md#standing-owner-approval-for-routine-bounded-runs">standing approval limits<\/a>/);
   const cards = [...section.matchAll(/<article[^>]* id="source-([^"]+)"[^]*?<\/article>/g)];
   assert.deepEqual(cards.map(card => card[1]), ['email', 'text-messages', ...IMPORT_GUIDE.map(guide => guide.id)
     .filter(id => id !== 'email' && id !== 'text-messages')]);
@@ -213,6 +215,9 @@ test('saved cards and available imports have actionable steps and honest counts 
   assert.doesNotMatch(visible, /Saved batch|end exclusive|Never imported/);
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
+    if (id === 'google-sheets') {
+      assert.match(html, /To save tags, use your connected Sheet helper\. Only the owner can authorize writes\. If starting it manually, run <code>/);
+    }
     if (id === 'text-messages') {
       assert.match(html, /<summary class="ui-disclosure">Use the browser<\/summary>[^]*?<code>--observations<\/code>/);
       assert.match(html, /<summary class="ui-disclosure">Use Muse on your device<\/summary>[^]*?<code>--muse [^<]+<\/code>/);
@@ -535,6 +540,55 @@ win.resumeConnections();
 await win.heartbeatConnectionsReady;
 finishBrowserCheck({pending,countsPending,ready:search.open&&results.querySelector('strong')?.textContent==='Alpha Fixture'&&
   results.children.length===1&&status.textContent==='',counts:count('people').textContent==='1'&&count('triage').textContent==='1'});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+});
+
+test('Find anyone and the workspace group roster follow the People number preference', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-unsaved-numbers-synthetic-');
+  const file = path.join(folder, 'dashboard.html');
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const named = { name: 'Ada Fixture', id: '200001' };
+  const number = { name: '+1 (202) 555-0147', id: '300001' };
+  const snapshot = projectGoogleCSV(Buffer.from(`Name\nAda Fixture\n${number.name}\n`), 'synthetic', now);
+  const { dashboard } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
+    muse: [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: [], records: [
+      { chatType: 'one_to_one', reportedChatId: 'direct-number', nativeEvidenceVerified: false,
+        reportedLatestSentAt: now, participants: [owner, number] },
+      { chatType: 'group', reportedChatId: 'group-mixed', groupName: 'Mixed Circle', nativeEvidenceVerified: false,
+        reportedLatestSentAt: now, participants: [owner, named, number] }
+    ] }] });
+  fs.writeFileSync(file, dashboard);
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const data=JSON.parse(doc.getElementById('workspace-data').textContent);
+const group=data.groups.find(group=>group.name==='Mixed Circle');
+const find=doc.querySelector('.app-find');
+checks.openGroup=win.heartbeatOpenWorkspaceGroup(group.id,find);
+const read=()=>{
+ const names=selector=>[...doc.querySelectorAll(selector)].map(row=>row.textContent);
+ const roster=names('.app-members .ui-row-copy'), results=names('#app-results strong');
+ return {people:Number(doc.querySelector('[data-nav-count="people"]').textContent),
+   named:roster.includes('Ada Fixture')&&results.includes('Ada Fixture'),
+   numberInRoster:roster.includes(${JSON.stringify(number.name)}),
+   numberInSearch:results.includes(${JSON.stringify(number.name)})};
+};
+win.localStorage.removeItem('heartbeat.showUnsavedNumbers.v1');
+const refresh=()=>doc.dispatchEvent(new win.Event('heartbeat-unsaved-numbers'));
+refresh();
+find.click();
+const hidden=read();
+checks.defaultsOff=hidden.people===1&&hidden.named&&!hidden.numberInRoster&&!hidden.numberInSearch;
+win.localStorage.setItem('heartbeat.showUnsavedNumbers.v1','true');refresh();
+const shown=read();
+checks.toggledOn=shown.people===2&&shown.named&&shown.numberInRoster&&shown.numberInSearch;
+win.localStorage.setItem('heartbeat.showUnsavedNumbers.v1','false');refresh();
+checks.toggledOff=JSON.stringify(read())===JSON.stringify(hidden);
+finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });

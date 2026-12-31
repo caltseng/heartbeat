@@ -158,8 +158,6 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   const missing = edit.members.find(id => !rows.has(id));
   if (missing) return { kind: 'conflict', message: 'A chosen person is no longer in the Sheet.', current: current && plainHousehold(current) };
   const householdId = current?.id ?? newId;
-  requireValue(!readable || ![...households.values()].some(household => household.id !== householdId && household.name === edit.name),
-    'Use a distinct household name on the readable Sheet.', 'invalid_household');
   const desired: Household = { id: householdId, name: edit.name, notes: edit.notes, members: edit.members };
   const priorCreation = edit.householdId === null ? households.get(householdId) : undefined;
   if (priorCreation) return sameHousehold(priorCreation, desired) ? { kind: 'unchanged', household: desired } :
@@ -175,6 +173,8 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
         current: existing ? plainHousehold(existing) : null };
     }
   }
+  requireValue(!readable || ![...households.values()].some(household => household.id !== householdId && household.name === edit.name),
+    'Use a distinct household name on the readable Sheet.', 'invalid_household');
   if (current && sameHousehold(current, desired)) return { kind: 'unchanged', household: desired };
   const cells: SavedCell[] = [];
   const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string | null, headerName: string,
