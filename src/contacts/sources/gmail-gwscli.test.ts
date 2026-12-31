@@ -149,6 +149,21 @@ test('people-only searches read each person\'s newest thread once and never prom
     ['m-amy2', 'm-amy3']);
 });
 
+test('saved thread duplicates retain dated attribution and captured Bcc in either order', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-duplicates-synthetic-'), sheet = writeSheet(parent);
+  const eligible = message('duplicate', '2026-11-20T09:00:00Z', amy, [owner], ['INBOX'], { bccRecipients: [ben] });
+  const unknown: FakeGmailMessage = { id: eligible.id, date: '2026-10-20T09:00:00Z', bccRecipients: [cat] };
+  for (const [name, messages] of [['unknown-first', [unknown, eligible]], ['eligible-first', [eligible, unknown]]] as const) {
+    const fake = fakeGmail([{ id: 'duplicate-thread', messages: [...messages] }]);
+    const result = retrieveGmailMetadata(options(newFolder(parent, name), sheet), { execute: fake.execute, now: clock() });
+    assert.equal(result.status, 'finished');
+    const { observations, nativeProvenance } = readGmailMetadata(result.file, 'synthetic');
+    assert.equal(nativeProvenance.duplicateProviderIdsCollapsed, 1);
+    assert.deepEqual(observations.map(row => [row.timestamp, row.direction, row.from, row.to, [...(row.bcc ?? [])].sort()]),
+      [['2026-11-20T09:00:00.000Z', 'received', amy, [owner], [ben, cat]]]);
+  }
+});
+
 test('the call budget stops a run with recorded gaps, and rerunning resumes without reading anything twice', t => {
   const parent = tempFolder(t, 'gmail-gwscli-resume-synthetic-'), folder = newFolder(parent, 'run'), fake = mailbox(), now = clock();
   const sheet = writeSheet(parent);

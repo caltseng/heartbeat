@@ -834,8 +834,18 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
         ...(message.bccRecipients !== undefined ? { bcc } : {}), providerMessageId: id, providerThreadId: threadId,
         providerHistoryId: historyId, internalDate, labelIds, directionEvidence: evidence === null ? [] : [evidence],
         ...(names.size ? { headerNames: [...names.values()] } : {}), headerNameSource: GWSCLI_NAME_PROVENANCE };
-      if (observations.has(id)) { duplicates++; continue; }
-      observations.set(id, row);
+      const previous = observations.get(id);
+      if (!previous) { observations.set(id, row); continue; }
+      duplicates++;
+      const hasAttribution = (copy: GmailRow) => copy.direction !== 'unknown' && copy.from !== null && copy.timestamp !== null;
+      const preferred = !hasAttribution(previous) && hasAttribution(row) ? row : previous;
+      const merged = { ...preferred };
+      if (previous.bcc || row.bcc) merged.bcc = [...new Set([...(previous.bcc ?? []), ...(row.bcc ?? [])])];
+      const retained = new Set([merged.from, ...merged.to, ...merged.cc, ...(merged.bcc ?? [])]);
+      const mergedNames = new Map([...(previous.headerNames ?? []), ...(row.headerNames ?? [])]
+        .filter(name => retained.has(name.address)).map(name => [`${name.address}\0${name.name}`, name]));
+      if (mergedNames.size) merged.headerNames = [...mergedNames.values()];
+      observations.set(id, merged);
     }
   }
   requireValue(observations.size <= 50000, 'gwscli Gmail metadata exceeds its bounded run.');

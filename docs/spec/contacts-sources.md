@@ -156,6 +156,8 @@ inputs, `--gmail-previous` or `gmail-coverage.json` fails unless `--gmail-remove
 Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or the
 account as sender means sent; other senders mean received. Exclude drafts and
 out-of-window messages; reject content.
+When a saved run repeats a message ID, prefer a copy with a date, sender and
+known direction, and keep captured Bcc recipients from both copies.
 
 ### Local Gmail Takeout import
 
