@@ -539,6 +539,55 @@ finishBrowserCheck({pending,countsPending,ready:search.open&&results.querySelect
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
+test('Find anyone and the workspace group roster follow the People number preference', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-unsaved-numbers-synthetic-');
+  const file = path.join(folder, 'dashboard.html');
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const named = { name: 'Ada Fixture', id: '200001' };
+  const number = { name: '+1 (202) 555-0147', id: '300001' };
+  const snapshot = projectGoogleCSV(Buffer.from(`Name\nAda Fixture\n${number.name}\n`), 'synthetic', now);
+  const { dashboard } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
+    muse: [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: [], records: [
+      { chatType: 'one_to_one', reportedChatId: 'direct-number', nativeEvidenceVerified: false,
+        reportedLatestSentAt: now, participants: [owner, number] },
+      { chatType: 'group', reportedChatId: 'group-mixed', groupName: 'Mixed Circle', nativeEvidenceVerified: false,
+        reportedLatestSentAt: now, participants: [owner, named, number] }
+    ] }] });
+  fs.writeFileSync(file, dashboard);
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const data=JSON.parse(doc.getElementById('workspace-data').textContent);
+const group=data.groups.find(group=>group.name==='Mixed Circle');
+const find=doc.querySelector('.app-find');
+checks.openGroup=win.heartbeatOpenWorkspaceGroup(group.id,find);
+const read=()=>{
+ const names=selector=>[...doc.querySelectorAll(selector)].map(row=>row.textContent);
+ const roster=names('.app-members .ui-row-copy'), results=names('#app-results strong');
+ return {people:Number(doc.querySelector('[data-nav-count="people"]').textContent),
+   named:roster.includes('Ada Fixture')&&results.includes('Ada Fixture'),
+   numberInRoster:roster.includes(${JSON.stringify(number.name)}),
+   numberInSearch:results.includes(${JSON.stringify(number.name)})};
+};
+win.localStorage.removeItem('heartbeat.showUnsavedNumbers.v1');
+const refresh=()=>doc.dispatchEvent(new win.Event('heartbeat-unsaved-numbers'));
+refresh();
+find.click();
+const hidden=read();
+checks.defaultsOff=hidden.people===1&&hidden.named&&!hidden.numberInRoster&&!hidden.numberInSearch;
+win.localStorage.setItem('heartbeat.showUnsavedNumbers.v1','true');refresh();
+const shown=read();
+checks.toggledOn=shown.people===2&&shown.named&&shown.numberInRoster&&shown.numberInSearch;
+win.localStorage.setItem('heartbeat.showUnsavedNumbers.v1','false');refresh();
+checks.toggledOff=JSON.stringify(read())===JSON.stringify(hidden);
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+});
+
 test('Find anyone on Activity saves individual outreach and respects an exclusion', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
