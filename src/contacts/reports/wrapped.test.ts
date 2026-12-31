@@ -218,7 +218,8 @@ test('An unseen Gmail reply spelling uses a matching thread, not the order of co
     { direction: 'received', from: 'adafixture@gmail.com', to: [owner], cc: [], timestamp: '2026-03-04T12:00:00Z' }
   ];
   const withRepeat = [...observations, observations[3]];
-  for (const rows of [withRepeat, [...withRepeat].reverse()]) {
+  const withBlind = withRepeat.map(row => row === observations[1] ? { ...row, bcc: ['blind@example.invalid'] } : row);
+  for (const [rows, hasBlind] of [[withRepeat, false], [[...withRepeat].reverse(), false], [withBlind, true]] as const) {
     const gmail: GmailSource = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: asOf,
       completeness: 'partial', basis: 'Synthetic fixture' }, observations: rows };
     const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, muse: [], timeZone: 'UTC', buildAt: asOf });
@@ -227,8 +228,10 @@ test('An unseen Gmail reply spelling uses a matching thread, not the order of co
     const activity = graph.chats.find(chat => chat.id === graph.gmailDirect?.chats.get(saved));
     assert.deepEqual([activity?.latest, activity?.members, activity?.kind], ['2026-03-03T12:00:00Z', [ada.id], 'one-to-one']);
     const report = wrappedReport({ snapshot, gmail, observations: null, muse: [], sources: [] }, graph, { asOf, timeZone: 'UTC' });
-    assert.deepEqual(report.coverage.gmail, { rows: 6, inWindow: 5, outsideWindow: 0, direct: 2, shared: 0, unlinked: 3, duplicates: 1 });
-    assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
+    assert.deepEqual(report.coverage.gmail, { rows: 6, inWindow: 5, outsideWindow: 0,
+      direct: hasBlind ? 1 : 2, shared: hasBlind ? 1 : 0, unlinked: 3, duplicates: 1 });
+    assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', hasBlind ? 1 : 2]]);
+    assert.doesNotMatch(JSON.stringify(report), /blind@example\.invalid/);
   }
 });
 

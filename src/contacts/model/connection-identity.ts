@@ -333,14 +333,19 @@ function gmailCorrespondentLookup(correspondents: ReadonlySet<string>, keyOf: (a
   for (const row of rows) {
     if (!row.providerThreadId || row.direction !== 'sent' || row.timestamp === null ||
       row.from === null || !participants.isOwner(row.from)) continue;
-    const { visible, count } = participants.roster(row);
-    if (count !== 1 || !visible.length) continue;
-    const people = visible.filter(address => correspondents.has(address)).sort();
-    if (!people.length) continue;
-    const key = threadKey(row, people[0]), previous = byThread.get(key);
-    if (previous === undefined) byThread.set(key, people);
-    else if (previous && (previous.length !== people.length || previous.some((address, i) => address !== people[i])))
-      byThread.set(key, null);
+    const byMailbox = new Map<string, string[]>();
+    for (const address of participants.roster(row).visible.filter(address => correspondents.has(address)).sort()) {
+      const key = threadKey(row, address);
+      const people = byMailbox.get(key);
+      if (people) people.push(address);
+      else byMailbox.set(key, [address]);
+    }
+    for (const [key, people] of byMailbox) {
+      const previous = byThread.get(key);
+      if (previous === undefined) byThread.set(key, people);
+      else if (previous && (previous.length !== people.length || previous.some((address, i) => address !== people[i])))
+        byThread.set(key, null);
+    }
   }
   const fallback = (row: GmailRow, address: string) => {
     const matching = row.providerThreadId && byThread.get(threadKey(row, address));

@@ -4051,6 +4051,26 @@ test('Gmail replies use mailbox eligibility while blind recipients change direct
   assert.deepEqual([activity?.day, activity?.days, activity?.group], ['2026-03-01', 1, false]);
 });
 
+test('Gmail Activity keeps a direct alias reply when the earlier send had a blind recipient', () => {
+  const buildAt = '2026-03-12T12:00:00Z', owner = 'owner@example.invalid';
+  const saved = 'ada.fixture@gmail.com', other = 'adafixture+other@googlemail.com';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${saved}\n`), 'synthetic', buildAt);
+  const sent = { direction: 'sent' as const, from: owner, cc: [] as string[] };
+  const gmail = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: buildAt,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+    { ...sent, timestamp: '2026-03-01T12:00:00Z', to: [other], providerThreadId: 'other' },
+    { ...sent, timestamp: '2026-03-02T12:00:00Z', to: [saved], bcc: ['blind@example.invalid'], providerThreadId: 'saved' },
+    { direction: 'received' as const, timestamp: '2026-03-03T12:00:00Z', from: 'adafixture@gmail.com',
+      to: [owner], cc: sent.cc, providerThreadId: 'saved' }
+  ] };
+  const graph = connectionModel({ observations: null, gmail, contacts: snapshot.contacts, timeZone: 'UTC', buildAt });
+  const direct = graph.chats.find(chat => chat.id === graph.gmailDirect?.chats.get(saved));
+  assert.deepEqual([direct?.kind, direct?.latest], ['one-to-one', '2026-03-03T12:00:00Z']);
+  const shared = graph.chats.find(chat => chat.platform === 'gmail' && chat.kind === 'shared-email');
+  assert.deepEqual([shared?.latest, shared?.members.length], ['2026-03-02T12:00:00Z', 1]);
+  assert.doesNotMatch(JSON.stringify([graph.nodes, graph.chats]), /blind@example\.invalid/);
+});
+
 test('Gmail keeps morning correspondence and ignores future-only conversations at a noon build', () => {
   const buildAt = '2026-11-28T12:00:00Z', owner = 'owner@example.invalid';
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nMorning Fixture,morning@example.invalid\nFuture Fixture,future@example.invalid\n'),

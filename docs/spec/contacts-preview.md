@@ -43,8 +43,8 @@ invalid instants fail.
 
 **People** filters by source/tag, sorts by recency/name and omits blank
 households. **Activity** groups one-to-one contact separately, by month/source.
-Gmail matches replies by address, then by mailbox via thread evidence or a
-unique spelling. Extra Bcc recipients make mail shared without appearing.
+Gmail matches replies by address, then by mailbox using visible thread evidence
+or unique spelling. Extra Bcc recipients make mail shared without appearing.
 SQLite uses selected snapshots and reviewed dates. Muse provides timestamps.
 
 ## Selected Sheet identity source
