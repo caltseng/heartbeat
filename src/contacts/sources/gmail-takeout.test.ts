@@ -8,7 +8,7 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { retrieveGmailMetadata } from './gmail-gwscli.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
-import { readGmailSnapshots } from './gmail-snapshots.ts';
+import { mergeGmailSources, readGmailSnapshots } from './gmail-snapshots.ts';
 import { importGmailTakeout } from './gmail-takeout.ts';
 
 const owner = 'owner@example.invalid';
@@ -89,6 +89,13 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
   assert.deepEqual(matched.bcc, ['bee@example.invalid']);
   assert.deepEqual(matched.cc, ['cy@example.invalid']);
   assert.equal(gmailAddressNames(gmail, null).get('bee@example.invalid')?.name, 'Bee Fixture');
+  const original = readGmailMetadata(takeout.snapshot, 'private');
+  const [row] = original.observations;
+  const partial = mergeGmailSources([original, { ...original, inputDigest: 'partial-fixture',
+    nativeProvenance: undefined, observations: [{ ...row, direction: 'unknown', from: null, to: [], cc: [],
+      timestamp: '2020-12-02T09:14:02.000Z', bcc: ['bee@example.invalid'] }] }]).observations[0];
+  assert.deepEqual([partial.timestamp, partial.direction, partial.from, partial.to, partial.cc, partial.bcc],
+    [row.timestamp, row.direction, row.from, row.to, row.cc, ['bee@example.invalid']]);
   const input = path.join(folder, 'contacts.csv'), output = fs.mkdtempSync(path.join(folder, 'build-'));
   fs.writeFileSync(input, 'Name,E-mail 1 - Value\nZed Fixture,zed@example.invalid\n');
   importContactCSV({ input, output, timeZone: 'UTC', gmailFile: [file, takeout.snapshot] });

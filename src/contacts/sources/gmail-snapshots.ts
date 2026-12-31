@@ -87,6 +87,14 @@ function requireGwscliPredecessors(sources: ReadonlyMap<string, GmailSource>) {
   }
 }
 
+function knownGmailAttribution(older: GmailRow, newer: GmailRow) {
+  if (newer.direction !== 'unknown' || older.direction === 'unknown' || older.from === null || older.timestamp === null)
+    return {};
+  const { direction, from, to, cc, timestamp, internalDate, directionEvidence } = older;
+  return { direction, from, to, cc, timestamp, internalDate, directionEvidence,
+    providerThreadId: older.providerThreadId ?? newer.providerThreadId };
+}
+
 // Merges saved copies by stable message identity. Newer copies (by retrieval time) add and update messages and names; a
 // message missing from a partial newer copy is kept; repeated copies and messages are removed.
 function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snapshots: GmailSource[]; duplicatesRemoved: number } {
@@ -109,27 +117,21 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
       duplicatesRemoved++;
       if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
       const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
-      // A partial copy cannot replace the evidence that established attribution and date.
-      const keepAttribution = older.direction !== 'unknown' && older.from !== null && older.timestamp !== null &&
-        (row.direction === 'unknown' || row.from === null || row.timestamp === null);
-      const attribution = keepAttribution ? older : row;
-      copies.set(key, { ...row, timestamp: attribution.timestamp ?? older.timestamp,
-        direction: attribution.direction, from: attribution.from, to: attribution.to, cc: attribution.cc,
-        ...(keepAttribution ? { directionEvidence: older.directionEvidence,
-          providerThreadId: older.providerThreadId ?? row.providerThreadId } : {}),
+      copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
         ...(row.bcc || older.bcc ? { bcc: [...new Set([...(older.bcc ?? []), ...(row.bcc ?? [])])] } : {}),
         ...(row.internalDate !== undefined || older.internalDate !== undefined ?
-          { internalDate: attribution.internalDate ?? older.internalDate } : {}),
+          { internalDate: row.internalDate ?? older.internalDate } : {}),
         ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
           { headerNameSource: row.headerNameSource ?? older.headerNameSource } : {}),
-        ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) });
+        ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}),
+        ...knownGmailAttribution(older, row) });
     }
   }
   // Takeout fills gaps without replacing established Gmail evidence when both copies have it.
   for (const [key, row] of takeout) {
     const saved = rows.get(key);
     if (saved) duplicatesRemoved++;
-    rows.set(key, saved ? mergeTakeoutGmailRows(row, saved) : row);
+    rows.set(key, saved ? { ...mergeTakeoutGmailRows(row, saved), ...knownGmailAttribution(row, saved) } : row);
   }
   const newest = snapshots.at(-1);
   const account = [...accounts][0] ?? null;

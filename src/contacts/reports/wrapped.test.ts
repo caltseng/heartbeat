@@ -242,11 +242,18 @@ test('Wrapped retains eligible attribution after a newer unknown Gmail copy', ()
     observations: [{ ...row, direction: 'unknown', from: null, to: [], timestamp: '2026-02-02T12:00:00Z' }]
   }, older]);
   const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
-  const graph = contactSnapshotGraph({ snapshot, gmail, timeZone: 'UTC', buildAt: asOf });
+  const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, timeZone: 'UTC', buildAt: asOf });
   const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
   assert.equal(gmail.duplicatesRemoved, 1);
   assert.deepEqual(report.window.observedMonths, ['2026-03']);
   assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 1]]);
+
+  const supplemented = mergeGmailSources([{
+    ...older, observations: [{ ...row, to: [] }]
+  }, {
+    ...older, inputDigest: 'recipient-fixture', retrievedAt: asOf, observations: [{ ...row, timestamp: null }]
+  }]).observations[0];
+  assert.deepEqual([supplemented.timestamp, supplemented.to], [row.timestamp, [peer]]);
 });
 
 test('Wrapped counts alias replies but not mail with an additional known blind recipient', () => {

@@ -17,7 +17,7 @@ Equivalent copies count once.
 
 Audit Gmail exclusions (unconfirmed mailbox, unknown direction, missing date or
 sender). Deduplicate by provider message ID, otherwise timestamp, direction and
-address headers. Partial copies preserve established attribution and date.
+address headers. Unknown-direction copies preserve established attribution and date.
 Shared mail adds no person credit or observed months.
 
 Cards rank saved people by dated unique direct activity per source, months by
