@@ -159,8 +159,9 @@ export function pairedReadableBuild(baselineRoot: string, baseline: string, cand
     const { prepareContactPreview: prepare } = require(path.join(root, 'src', 'contacts', 'preview', 'contact-csv.ts')) as
       { prepareContactPreview: typeof prepareContactPreview };
     const gmailPreviousFile = options.gmailPreviousFile ?? options.gmailPublishedFiles[0];
-    const gmailAdditionalBaselineFiles = options.gmailPublishedFiles.filter(file => file !== gmailPreviousFile);
-    const { imported, reviewEdits } = load({ ...options, gmailPreviousFile, gmailAdditionalBaselineFiles, sheetFile, output }, buildAt);
+    const buildOptions = { ...options, gmailPreviousFile, sheetFile, output,
+      gmailAdditionalBaselineFiles: options.gmailPublishedFiles.filter(file => file !== gmailPreviousFile) };
+    const { imported, reviewEdits } = load(buildOptions, buildAt);
     imported.snapshot.importedAt = buildAt;
     return prepare({ ...imported, reviewEdits }, reachOutRecordFile, buildAt, { ownerMissesFile, previousCoverageFiles });
   }
