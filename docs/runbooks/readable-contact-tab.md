@@ -31,19 +31,15 @@ requires the saved-input config through the switch, too.
    merged rows. It refuses to flatten formulas or formatted values. Budget
    four reads and at most 60 writes per trial; the tool refuses oversized grids
    or batches before creation. Keep the two private input copies and receipt.
-2. Run the pair with the request's `refreshConfig`, the actual saved-input
-   config used for the cutover rebuild. The pair substitutes only its two
-   Sheet copies, the private output directories and a common clock. It pins
-   saved inputs, including `--review-edits`, the published coverage baselines,
-   any saved `--previous-coverage` floor,
-   every published Gmail coverage floor, any saved `--gmail-previous` floor,
-   and the daily Muse exports in a configured synced folder. Both builds must
-   meet every published Gmail floor, subject to explicit `--gmail-remove`
-   choices. Stop if a checkout cannot report comparable Gmail coverage.
-   If a legacy review pins old Sheet bytes,
-   keep a separate immutable copy of the exact `--reviewed-sheet` input; do
-   not point it at the shared snapshot that cutover replaces. The pair never
-   runs protected collection. For saved native metadata, list the requests
+2. Use the cutover's saved-input `refreshConfig`. The pair changes only the
+   Sheet copies, private output directories and clock. It pins saved inputs:
+   `--review-edits`, published coverage baselines, saved `--previous-coverage`
+   and `--gmail-previous` floors, every published Gmail floor, and configured
+   synced daily Muse exports. Both builds enforce all published Gmail floors
+   except explicit `--gmail-remove` choices. Stop without comparable Gmail
+   coverage. For a legacy review, use an immutable `--reviewed-sheet` copy,
+   not the shared snapshot cutover replaces. The pair never collects protected
+   data. For saved native metadata, list the requests
    whose committed runs produced those files in `sources.nativeMetaRuns`;
    conversion matches each old `--native-meta` file's bytes to one receipted
    output and records that selection, in recipe order, as
