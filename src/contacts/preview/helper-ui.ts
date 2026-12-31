@@ -296,11 +296,13 @@ async function saveHouseholdDraft(applying){
   if(householdFormId!==formId)return;
   householdStatus.textContent=confirmed?'Saved to the Sheet.':result.message;
   if(result.state==='conflict'&&Object.hasOwn(result,'household')){
-   householdConflict={household:result.household,moves:result.moves??[]};
+   const moves=result.moves??[];
+   // A blocking conflict may skip move comparison; keep the prior evidence for the next Apply.
+   householdConflict={household:result.household,moves:result.moves??householdConflict?.moves??[]};
    householdConflictMessage.textContent=result.message+' Your draft is still below.';
    householdCurrent.replaceChildren(el('small','In your Sheet'),...(result.household?householdText(result.household):[]));
    householdCurrent.hidden=!result.household;
-   householdMoves.replaceChildren(...householdConflict.moves.map(move=>
+   householdMoves.replaceChildren(...moves.map(move=>
     el('li','Move '+memberName(move.contactId)+' from '+(move.householdName||'an unnamed household'))),
     ...(result.unassigned??[]).map(id=>el('li',memberName(id)+' no longer belongs to another household.')));
    householdMoves.hidden=!householdMoves.childElementCount;

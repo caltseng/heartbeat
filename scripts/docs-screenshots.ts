@@ -2022,7 +2022,7 @@ async function captureHelper(output: string, focus?: 'contact-retry' | 'househol
         (await wait('.app-household-edit')).click();
         const input=await wait('.app-household-form input[name=name]'),originalFetch=window.fetch;
         const note=input.form.elements.notes,originalName=input.value;
-        let commits=0,applied;
+        let commits=0,applied,blocked=false;
         window.fetch=(url,options)=>{
           if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
           commits++;
@@ -2046,9 +2046,24 @@ async function captureHelper(output: string, focus?: 'contact-retry' | 'househol
         window.fetch=(url,options)=>{
           if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
           applied=JSON.parse(options.body).edit;
+          if(!blocked){
+            blocked=true;
+            return Promise.resolve(Response.json({
+              state:'conflict',notWritten:true,message:'A chosen person is no longer in the Sheet.',
+              household:{id:'hh-rivera',name:originalName,notes:'Saturday afternoon.',members:['c-maya','c-priya']}
+            }));
+          }
           return Promise.resolve(Response.json({state:'saved',household:{...applied,id:applied.householdId}}));
         };
         window.verifyHouseholdApply=async()=>{
+          const deadline=Date.now()+5000;
+          while(!document.querySelector('.app-household-conflict').textContent.includes('no longer in the Sheet')){
+            if(Date.now()>deadline)throw Error('The blocking conflict did not appear');
+            await new Promise(resolve=>setTimeout(resolve,25));
+          }
+          if(!document.querySelector('.app-household-moves').hidden)
+            throw Error('The blocking conflict displayed a move the Sheet had not confirmed');
+          (await wait('.app-household-apply')).click();
           await wait('.app-household-edit');
           if(applied?.householdId!=='hh-rivera'||applied.before.name!==originalName||applied.before.notes!=='Saturday afternoon.'||
             !applied.before.members.includes('c-priya')||applied.name!=='Household draft'||applied.notes!=='Friday evening.'||
