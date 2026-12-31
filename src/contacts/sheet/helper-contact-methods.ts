@@ -72,6 +72,12 @@ function matchingRows(contacts: unknown[][], idColumn: number, contactId: string
   return contacts.flatMap((cells, index) => index > 0 && cells[idColumn] === contactId ? [index] : []);
 }
 
+export function ambiguousContactMethodHeaders(header: unknown[]) {
+  const readable = readableSheet(header);
+  const names = ['Contact ID', ...Object.values(CONTACT_METHOD_COLUMNS).flatMap(field => detailColumns(field, readable))];
+  return names.some(name => header.indexOf(name) !== header.lastIndexOf(name));
+}
+
 // Confirm the same row still belongs to exactly one contact before recording a save.
 export function currentMethods(contacts: unknown[][], contactId: string, row: number): ContactMethods | null {
   const header = contacts[0] ?? [], id = header.indexOf('Contact ID');
@@ -92,6 +98,8 @@ export function planContactMethodAdd(add: ContactMethodAdd, contacts: unknown[][
   const columns = { email: header.indexOf(CONTACT_METHOD_COLUMNS.email), phone: header.indexOf(CONTACT_METHOD_COLUMNS.phone) };
   requireValue(idColumn >= 0 && columns.email >= 0 && columns.phone >= 0,
     'The Sheet tab needs Contact ID, Email addresses and Phone numbers columns.', 'invalid_contact');
+  if (ambiguousContactMethodHeaders(header)) return { kind: 'conflict', current: null,
+    message: 'The Sheet has duplicate contact info or Contact ID columns. Nothing was written.' };
   const matches = matchingRows(contacts, idColumn, add.contactId);
   if (matches.length > 1) return { kind: 'conflict', current: null,
     message: 'More than one row has this Contact ID. Check the Sheet before adding contact info.' };

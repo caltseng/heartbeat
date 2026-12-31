@@ -213,11 +213,11 @@ test('a declined write with matching read-back does not create a contact save or
 
 test('contact info Add warns when a column changes between planning and writing', async t => {
   const email = SYNC_HEADERS.indexOf('Email addresses');
-  for (const layout of ['insertion', 'reorder']) await t.test(layout, async t => {
-    const wrongHeader = layout === 'insertion' ? 'New notes' : 'Phone numbers';
+  for (const layout of ['insertion', 'duplicate header insertion', 'reorder']) await t.test(layout, async t => {
+    const wrongHeader = layout === 'reorder' ? 'Phone numbers' : layout === 'insertion' ? 'New notes' : 'Email addresses';
     const sheet = movingSheet({ beforeWrite(values) {
       for (const [index, row] of values.entries()) {
-        if (layout === 'insertion') row.splice(email, 0, index === 0 ? wrongHeader : 'notes');
+        if (layout !== 'reorder') row.splice(email, 0, index === 0 ? wrongHeader : 'notes');
         else [row[email], row[email + 1]] = [row[email + 1], row[email]];
       }
     } });
@@ -278,6 +278,24 @@ test('contact info Add refuses a stale Sheet or tab and duplicate contact IDs wi
   assert.equal(sheet.writes, 0);
   assert.deepEqual(sheet.receipts, []);
   assert.deepEqual(sheet.tab.values, beforeRows);
+});
+
+test('contact info Add refuses ambiguous headers before sending a write', async t => {
+  const sheet = fakeSheet();
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const header = sheet.tab.values[0];
+  for (const name of ['Email addresses', 'Contact ID']) {
+    header.push(name);
+    const response = await api(port, 'POST', '/v1/contact-methods', addRequest, `http://127.0.0.1:${port}`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { state: 'conflict', notWritten: true, contact: null,
+      message: 'The Sheet has duplicate contact info or Contact ID columns. Nothing was written.' });
+    header.pop();
+  }
+  assert.equal(sheet.writes, 0);
+  assert.deepEqual(sheet.receipts, []);
 });
 
 test('contact info Add refuses a replacement tab with the original title even if the helper started on the replacement', async t => {
