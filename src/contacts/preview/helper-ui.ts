@@ -249,15 +249,15 @@ householdForm.onsubmit=async event=>{
   const body={kind:'household-edit',householdId:shownHousehold?.id??null,
    name:householdForm.elements.name.value,notes:householdForm.elements.notes.value,members:draftMembers,
    ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})};
+  const draft={creationId:formId,openingContact:person,edit:body};
   const save=window.heartbeatSaving?.saveHousehold;
   let result;
   if(save){
    const ready=await helperCall('/v1/households/check');
    if(typeof ready?.generation!=='string'||ready.spreadsheetId!==data.sheet.id||ready.selectedTab!==data.sheet.tab)
     throw Error('Heartbeat could not connect to this Sheet. No household edit was sent.');
-   result=await save(()=>helperCall('/v1/households/commit',{
-    generation:ready.generation,creationId:formId,openingContact:person,edit:body}));
-  }else result=await helperCall('/v1/households',body);
+   result=await save(()=>helperCall('/v1/households/commit',{generation:ready.generation,...draft}));
+  }else result=await helperCall('/v1/households',body.householdId===null?draft:body);
   confirmed=result.state==='saved';
   notWritten=result.state==='conflict'&&result.notWritten===true;
   if(householdFormId!==formId)return;
