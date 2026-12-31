@@ -132,7 +132,7 @@ test('a readable tag and faith save preserves the prior unknown status for Undo'
   assert.equal(writes.length, 1);
 });
 
-test('adding a status column to a readable tab installs its checkbox rule in the same write', async t => {
+test('the first readable status save leaves untouched statuses and the next contact row blank', async t => {
   const legacy = rows().map(row => row.slice(0, STATUS));
   const values = readableContactRows(legacy, new Map()), index = values[0].length;
   const { helper, calls } = fakeSheet({ initialValues: values, columns: index + 2, gridWidth: index + 2 });
@@ -144,14 +144,31 @@ test('adding a status column to a readable tab installs its checkbox rule in the
   const offer = await post();
   assert.ok(offer.columnApproval);
   const result = await post(offer.columnApproval);
+  assert.deepEqual(values.map(row => row[index]), ['christian_status', true, undefined],
+    'the first save must not materialize FALSE in untouched contacts or spare rows');
   assert.equal(result.state, 'saved', result.message);
   const batches = calls.filter(args => args[1] === 'update_spreadsheet' && args[2]?.startsWith('--spreadsheetId='));
   assert.equal(batches.length, 1);
   assert.ok(batches[0].includes(`--requests=${JSON.stringify({ setDataValidation: {
-    range: { sheetId: SHEET_GRID_ID, startRowIndex: 1, endRowIndex: 20, startColumnIndex: index, endColumnIndex: index + 1 },
+    range: { sheetId: SHEET_GRID_ID, startRowIndex: 1, endRowIndex: 2, startColumnIndex: index, endColumnIndex: index + 1 },
     rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
   } })}`));
-  assert.deepEqual(values.map(row => row[index]), ['christian_status', true, undefined]);
+  const [unmarked] = await helper.sync(body([{ contactId: ada.contactId, before: ada.after, after: ada.after,
+    christianStatus: { before: true, after: false } }]));
+  assert.equal(unmarked.state, 'saved', unmarked.message);
+  assert.equal(values[1][index], false);
+
+  const requestId = '12345678-9abc-4def-8123-456789abcdef';
+  const response = await request(port, { method: 'POST', path: '/v1/contacts/create',
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` }, body: JSON.stringify({
+      kind: 'contact-create', requestId, spreadsheetId: ID, selectedTab: TAB,
+      name: 'Casey Fixture', email: 'casey@example.test', tag: 'Work'
+    }) });
+  assert.equal(response.status, 200, response.body);
+  const created = JSON.parse(response.body);
+  assert.equal(created.state, 'saved', created.message);
+  assert.equal(values[3][values[0].indexOf('Contact ID')], `heartbeat-${requestId}`);
+  assert.deepEqual(values.map(row => row[index]), ['christian_status', false, undefined, null]);
 });
 
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {

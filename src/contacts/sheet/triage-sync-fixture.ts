@@ -73,6 +73,7 @@ export function fakeSheet(options: { mode?: WriteMode; failReads?: number; failW
     assert.deepEqual(args.slice(0, 3), ['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`]);
     if (failLaunch) throw new CollectionError('gwscli_not_launched', 'synthetic launch failure');
     let append = 0;
+    const checkboxRanges: { startRowIndex: number; endRowIndex: number; startColumnIndex: number }[] = [];
     const updates = args.slice(3).flatMap(arg => {
       assert.ok(arg.startsWith('--requests='));
       const operation = JSON.parse(arg.slice('--requests='.length));
@@ -82,7 +83,13 @@ export function fakeSheet(options: { mode?: WriteMode; failReads?: number; failW
         append = operation.appendDimension.length;
         return [];
       }
-      if (operation.setDataValidation) return [];
+      if (operation.setDataValidation) {
+        const { range, rule } = operation.setDataValidation;
+        assert.equal(range.sheetId, SHEET_GRID_ID);
+        assert.equal(rule.condition.type, 'BOOLEAN');
+        checkboxRanges.push(range);
+        return [];
+      }
       const { updateCells: { start: { sheetId, columnIndex: column, rowIndex: row }, rows: data, fields } } =
         operation;
       assert.equal(sheetId, SHEET_GRID_ID);
@@ -99,9 +106,18 @@ export function fakeSheet(options: { mode?: WriteMode; failReads?: number; failW
     if (options.failWrite || choice === 'closed' || choice === 'deny') throw new CollectionError('gwscli_failed', 'synthetic write failure');
     gridWidth += append;
     for (const { column, row, value } of updates) {
-      while (values[row].length <= column) values[row].push(null);
-      values[row][column] = value;
-      while (values[row].at(-1) === null) values[row].pop();
+      const target = values[row] ??= [];
+      while (target.length <= column) target.push(null);
+      target[column] = value;
+      while (target.at(-1) === null) target.pop();
+    }
+    // Like the readable migration simulator, checkbox validation fills empty cells with FALSE.
+    for (const { startRowIndex, endRowIndex, startColumnIndex } of checkboxRanges) {
+      for (let row = startRowIndex; row < endRowIndex; row++) {
+        const target = values[row] ??= [];
+        while (target.length < startColumnIndex) target.push(null);
+        if (target[startColumnIndex] == null || target[startColumnIndex] === '') target[startColumnIndex] = false;
+      }
     }
     options.afterWrite?.(values);
   };
