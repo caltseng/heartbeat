@@ -597,8 +597,10 @@ function loadReviewedContactImport(options: ContactImportOptions) {
     if (peopleLinks.stableReview) {
       const retainsAddress = imported.retainsMemberAddress;
       const { people, rejections, attention, savedPeople: saved, savedRejections: rejected } = stablePeopleReview(peopleLinks, withoutReview,
-        sheetContactsBy(imported.snapshot, 'sourceKey'),
-        retainsAddress && ((key, address) => retainsAddress(key, address, false)), imported.reviewedMuse);
+        sheetContactsBy(imported.snapshot, 'sourceKey'), {
+          retainsAddress: retainsAddress && ((key, address) => retainsAddress(key, address, false)),
+          reviewedMuse: imported.reviewedMuse, ownerPhones: messagesOwnerPhones(imported.observations?.threads)
+        });
       savedPeople = saved;
       savedRejections = rejected;
       if (imported.reviewedMuse.length && (JSON.stringify(saved) !== JSON.stringify(peopleLinks.people) ||

@@ -775,26 +775,28 @@ test('saved People links hold a source account that matches the captured owner p
     { source: 'google-contacts', sourceKey },
     { source: 'messenger', reportedChatId: `fixture-${index}`, participantIndex: 0, participantName: participants[index] }
   ] });
-  const pinned = { schemaVersion: 3, dataClass: 'private', kind: 'owner-confirmed-people-links',
-    confirmedAt: now, inputs: prior.linkReviewEvidence, rejections: [] };
-  const peopleLinksFile = save('people-links.json', { ...pinned, people: [confirmation(cy, 1), confirmation(bo, 2)] });
+  const peopleLinksFile = save('people-links.json', { schemaVersion: 3, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: prior.linkReviewEvidence, rejections: [],
+    people: [confirmation(cy, 1), confirmation(bo, 2)] });
   const imported = loadContactImport({ ...options, peopleLinksFile });
   assert.deepEqual(imported.reviewAttention, [{ kind: 'Confirmation', label: cy.displayName, reason: 'conflict' }]);
   const upgraded = save('upgraded.json', imported.migratedPeopleLinks);
-  const refreshed = save('refreshed.json', { ...muse, retrievedAt: runA });
-  for (const result of [
-    imported,
-    loadContactImport({ ...options, peopleLinksFile: upgraded }),
-    loadContactImport({ ...options, peopleLinksFile, museFiles: [refreshed], reviewedMuseFiles: [museFile] })
-  ]) {
+  const refreshed = save('refreshed.json', { ...muse, retrievedAt: runA, records: muse.records.slice(1) });
+  const retained = { ...options, museFiles: [refreshed], reviewedMuseFiles: [museFile] };
+  for (const [result, hasPhoneLabel] of [
+    [imported, true],
+    [loadContactImport({ ...options, peopleLinksFile: upgraded }), true],
+    [loadContactImport({ ...retained, peopleLinksFile }), false],
+    [loadContactImport({ ...retained, peopleLinksFile: upgraded }), false]
+  ] as const) {
     assert.deepEqual(result.peopleLinks.people.map(person => person.displayName), [bo.displayName]);
     assert.deepEqual(result.reviewAttention.map(item => item.label), [cy.displayName]);
     assert.equal(result.mailboxReviewRefs.size, 0);
     assert.deepEqual(result.savedPeople.map(person => person.displayName).sort(), [bo.displayName, cy.displayName]);
     const graph = contactSnapshotGraph({ ...result, muse: result.graphMuse });
     const owners = graph.nodes.filter(node => node.isOwner);
-    assert.equal(owners.length, 1);
-    assert.equal(owners[0].sheetContactKey, undefined);
+    if (hasPhoneLabel) assert.equal(owners.length, 1);
+    assert.ok(owners.every(node => node.sheetContactKey === undefined));
     assert.deepEqual(graph.nodes.filter(node => node.confirmed).map(node => node.sheetContactKey), [bo.sourceKey]);
   }
 });

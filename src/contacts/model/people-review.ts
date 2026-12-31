@@ -1,4 +1,5 @@
-import { chatReviewNameKey, legacyChatReviewKey, memberGroupKey, memberRef, metaChatMember, reviewAccountKey } from './connection-identity.ts';
+import { chatReviewNameKey, hasOwnerPhone, legacyChatReviewKey, memberGroupKey, memberRef,
+  metaChatMember, participantKey, reviewAccountKey } from './connection-identity.ts';
 import type { ChartMember, ConfirmedPerson, ConnectionModel, MuseSource, PeopleLinks, ReviewPersonKey } from './connection-types.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
@@ -203,12 +204,31 @@ function coalesceRejections(rejections: NonNullable<PeopleLinks['rejections']>) 
   });
 }
 
+function retainedOwnerPhoneAccounts(reviewedMuse: readonly ReviewedMuse[] = [], ownerPhones?: ReadonlySet<string>) {
+  const accounts = new Set<string>();
+  if (!ownerPhones?.size) return accounts;
+  for (const { source, records } of reviewedMuse) {
+    if (source !== 'messenger' && source !== 'instagram') continue;
+    for (const record of records) record.participants.forEach(({ id, name }, index) => {
+      if (!hasOwnerPhone(ownerPhones, name)) return;
+      const key = participantKey(source, id);
+      if (key) accounts.add(reviewAccountKey(metaChatMember(source, record, index), key));
+    });
+  }
+  return accounts;
+}
+
 function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
-  retainsAddress?: (key: string, address: string | null) => boolean, reviewedMuse?: readonly ReviewedMuse[]) {
+  { retainsAddress, reviewedMuse, ownerPhones }: {
+    retainsAddress?: (key: string, address: string | null) => boolean;
+    reviewedMuse?: readonly ReviewedMuse[];
+    ownerPhones?: ReadonlySet<string>;
+  } = {}) {
   const { byAccount } = reviewIndex(graph);
   const resolve = reviewAccountResolver(graph, reviewedMuse);
   const sourceGroups = groupsByAccount(byAccount);
   const attention: ReviewAttention[] = [];
+  const ownerAccounts = retainedOwnerPhoneAccounts(reviewedMuse, ownerPhones);
   function identityProblem(accounts: readonly string[]): ReviewAttention['reason'] | undefined {
     if (accounts.some(account => !resolve(account))) return 'missing-person';
     const nodes = new Set(accounts.flatMap(account => [...byAccount.get(account).nodes]));
@@ -245,7 +265,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
     const groups = person.together ?? [person.identity.accounts];
     const problems: ReviewAttention['reason'][] = [];
     const active = groups.flatMap(accounts => {
-      const reason = identityProblem(accounts);
+      const reason = accounts.some(account => ownerAccounts.has(account)) ? 'conflict' : identityProblem(accounts);
       if (reason) { problems.push(reason); return []; }
       const members = accounts.map(account => {
         const current = byAccount.get(account).members;
