@@ -20,7 +20,7 @@ export const workbook = (values: unknown[][]) => Buffer.from(JSON.stringify({ sc
 export function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
-  edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
+  edits?: EditStore; editStoreFile?: string; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
   formula?: { row: number; column: number; value: string }; port?: number; initialValues?: unknown[][] } = {}) {
   const values = options.initialValues ?? rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   const columns = options.columns ?? 12;
@@ -122,7 +122,7 @@ export function fakeSheet(options: { mode?: WriteMode; failReads?: number; failW
     options.afterWrite?.(values);
   };
   const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: options.triageFile ?? 'triage.html',
-    receiptFile: options.receiptFile ?? null,
+    receiptFile: options.receiptFile ?? null, editStoreFile: options.editStoreFile,
     range: { qualified: `'Friends'' tab'!A1:${String.fromCharCode(64 + columns)}20`, columns, rows: 20 }, allowedOrigins: [PANEL],
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
