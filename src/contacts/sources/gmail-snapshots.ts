@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, mergeTakeoutGmailRows, readGmailMetadata,
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, knownGmailAttribution, mergeTakeoutGmailRows, readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
 // What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
@@ -87,14 +87,6 @@ function requireGwscliPredecessors(sources: ReadonlyMap<string, GmailSource>) {
   }
 }
 
-function knownGmailAttribution(older: GmailRow, newer: GmailRow) {
-  if (newer.direction !== 'unknown' || older.direction === 'unknown' || older.from === null || older.timestamp === null)
-    return {};
-  const { direction, from, to, cc, timestamp, internalDate, directionEvidence } = older;
-  return { direction, from, to, cc, timestamp, internalDate, directionEvidence,
-    providerThreadId: older.providerThreadId ?? newer.providerThreadId };
-}
-
 // Merges saved copies by stable message identity. Newer copies (by retrieval time) add and update messages and names; a
 // message missing from a partial newer copy is kept; repeated copies and messages are removed.
 function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snapshots: GmailSource[]; duplicatesRemoved: number } {
@@ -115,10 +107,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
       const key = gmailMessageKey(row), older = copies.get(key);
       if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
-      if (fromTakeout) {
-        copies.set(key, { ...mergeTakeoutGmailRows(older, row), ...knownGmailAttribution(older, row) });
-        continue;
-      }
+      if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
       const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
       copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
         ...(row.bcc || older.bcc ? { bcc: [...new Set([...(older.bcc ?? []), ...(row.bcc ?? [])])] } : {}),
@@ -134,7 +123,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
   for (const [key, row] of takeout) {
     const saved = rows.get(key);
     if (saved) duplicatesRemoved++;
-    rows.set(key, saved ? { ...mergeTakeoutGmailRows(row, saved), ...knownGmailAttribution(row, saved) } : row);
+    rows.set(key, saved ? mergeTakeoutGmailRows(row, saved) : row);
   }
   const newest = snapshots.at(-1);
   const account = [...accounts][0] ?? null;

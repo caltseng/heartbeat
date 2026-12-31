@@ -119,6 +119,21 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
   assert.throws(() => readGmailSnapshots([file, conflict.snapshot], 'private'), { code: 'snapshot_conflict' });
 });
 
+test('overlapping Takeout ZIP members retain the eligible copy date and attribution', async t => {
+  const folder = tempFolder(t, 'takeout-overlap-'), zip = path.join(folder, 'mail.zip');
+  const partial = [envelope, 'X-GM-MSGID: 9007199254740993', 'X-GM-THRID: 9007199254740995',
+    'Date: Fri, 2 Oct 2020 09:14:02 +0000', '', 'body', ''].join('\n');
+  fs.writeFileSync(zip, fixtureZip([{ name: 'Takeout/Mail/One.mbox', data: first },
+    { name: 'Takeout/Mail/Two.mbox', data: partial }]));
+  const { snapshot } = await importGmailTakeout(zip, fs.mkdtempSync(path.join(folder, 'out-')), owner);
+  const { observations, nativeProvenance } = readGmailMetadata(snapshot, 'private');
+  assert.equal(nativeProvenance.duplicateProviderIdsCollapsed, 1);
+  assert.equal(observations.length, 1);
+  const [row] = observations;
+  assert.deepEqual([row.timestamp, row.direction, row.from, row.to],
+    ['2020-11-02T09:14:02.000Z', 'received', 'joe@example.invalid', [owner, 'ada@example.invalid']]);
+});
+
 test('does not publish a damaged or truncated Takeout input', async t => {
   const folder = tempFolder(t, 'takeout-bad-'), archive = path.join(folder, 'mail.zip'), raw = path.join(folder, 'mail.mbox');
   const output = fs.mkdtempSync(path.join(folder, 'out-'));

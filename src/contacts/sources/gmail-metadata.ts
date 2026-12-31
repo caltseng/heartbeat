@@ -53,6 +53,14 @@ export const GMAIL_TAKEOUT_MAX_BYTES = 64 * 1024 * 1024;
 export const GMAIL_TAKEOUT_MAX_MESSAGES = 250000;
 export const GMAIL_TAKEOUT_MAX_HEADER = 64 * 1024;
 
+function knownGmailAttribution(older: GmailRow, newer: GmailRow) {
+  if (newer.direction !== 'unknown' || older.direction === 'unknown' || older.from === null || older.timestamp === null)
+    return {};
+  const { direction, from, to, cc, timestamp, internalDate, directionEvidence } = older;
+  return { direction, from, to, cc, timestamp, internalDate, directionEvidence,
+    providerThreadId: older.providerThreadId ?? newer.providerThreadId };
+}
+
 function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
   requireValue(!older.providerThreadId || !newer.providerThreadId || older.providerThreadId === newer.providerThreadId,
     'Matching Gmail message IDs disagree on their thread; check the saved Takeout and Gmail copies.', 'snapshot_conflict');
@@ -78,7 +86,8 @@ function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
     ...(older.nativeHeaders || newer.nativeHeaders ? { nativeHeaders: [...headers.values()] } : {}),
     ...(names.size ? { headerNames: [...names.values()] } : {}),
     ...(older.internalDate !== undefined ? { internalDate: newer.internalDate ?? older.internalDate } : {}),
-    ...(older.providerHistoryId !== undefined ? { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}) };
+    ...(older.providerHistoryId !== undefined ? { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}),
+    ...knownGmailAttribution(older, newer) };
 }
 
 function parseGmailMailboxes(value: string, malformed?: () => void): { address: string; name: string | null }[] {
@@ -521,5 +530,5 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
-export { readGmailMetadata, readGmailNames, gmailAddressNames, parseGmailMailboxes, mergeTakeoutGmailRows };
+export { readGmailMetadata, readGmailNames, gmailAddressNames, parseGmailMailboxes, mergeTakeoutGmailRows, knownGmailAttribution };
 export type { GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };
