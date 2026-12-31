@@ -17,7 +17,7 @@ const legacyDiagnostics = new Map<string, RegExp>([
   ['check:private', /^Private boundary check failed: Usage:/],
   ['check:types', /^Usage:/]
 ]);
-const argumentCode = /^(?:\{"status":"failed","code":"(?:invalid_arguments|ERR_PARSE_ARGS_UNKNOWN_OPTION)"\}|[^:[\]{}]+ (?:\[(?:invalid_arguments|invalid_input|protected_usage)\]|\((?:invalid_arguments|invalid_input)\)\)))/;
+const argumentCode = /^(?:\{"status":"failed","code":"(?:invalid_arguments|ERR_PARSE_ARGS_UNKNOWN_OPTION)"\}$|[^:[\]{}]+ (?:\[(?:invalid_arguments|invalid_input|protected_usage)\]|\((?:invalid_arguments|invalid_input)\)))/;
 
 function assertUsageFailure(name: string, result: ReturnType<typeof tsx>) {
   assert.ifError(result.error);
