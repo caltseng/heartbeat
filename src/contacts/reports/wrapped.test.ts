@@ -242,7 +242,7 @@ test('Wrapped retains eligible attribution after a newer unknown Gmail copy', ()
     observations: [{ ...row, direction: 'unknown', from: null, to: [], timestamp: '2026-02-02T12:00:00Z' }]
   }, older]);
   const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
-  const graph = contactSnapshotGraph({ ...input, timeZone: 'UTC', buildAt: asOf });
+  const graph = contactSnapshotGraph({ snapshot, gmail, timeZone: 'UTC', buildAt: asOf });
   const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
   assert.equal(gmail.duplicatesRemoved, 1);
   assert.deepEqual(report.window.observedMonths, ['2026-03']);
