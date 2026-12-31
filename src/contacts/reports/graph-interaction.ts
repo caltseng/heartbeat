@@ -7,10 +7,12 @@ export const GRAPH_SCRIPT = String.raw`(() => {
   const sheets = [...document.querySelectorAll('.map-sheet')];
   const sheetPicker = document.querySelector('#sheet-picker');
   let selected = null;
-  function select(id, fromTable = false) {
+  let tableLink = null;
+  function select(id, origin = null) {
     const source = document.getElementById(id);
     if (!source || !source.matches('.selection')) return;
     selected = id;
+    tableLink = origin;
     const copy = source.cloneNode(true);
     copy.removeAttribute('id');
     copy.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
@@ -21,7 +23,7 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     });
     marks.forEach((mark, person) => mark.classList.toggle('current', person === id));
     picker.value = id;
-    if (!fromTable) {
+    if (!tableLink) {
       const sheet = sheets.find(node => node.querySelector('[data-person="' + id + '"]'));
       if (sheet) {
         const index = sheets.indexOf(sheet);
@@ -31,7 +33,7 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     }
     status.textContent = source.querySelector('h3').textContent;
     inspector.focus({ preventScroll: true });
-    if (fromTable) {
+    if (tableLink) {
       const heading = copy.querySelector('h3').getBoundingClientRect();
       const panel = inspector.parentElement.getBoundingClientRect();
       if (heading.top < Math.max(0, panel.top) || heading.bottom > Math.min(innerHeight, panel.bottom)) {
@@ -54,7 +56,7 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     const person = link?.dataset.person;
     if (!person || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    select(person, Boolean(link.closest('#people')));
+    select(person, link.closest('#people') ? link : null);
   });
   picker.addEventListener('change', () => select(picker.value));
   const cameras = sheets.map(sheet => {
@@ -140,6 +142,7 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     showSheet((Number(sheetPicker.value) + 1) % sheets.length));
   document.querySelector('#clear-selection').addEventListener('click', () => {
     selected = null;
+    tableLink = null;
     inspector.replaceChildren();
     status.textContent = 'Select a person to inspect their saved evidence.';
     picker.value = '';
@@ -148,6 +151,14 @@ export const GRAPH_SCRIPT = String.raw`(() => {
     picker.focus({ preventScroll: true });
   });
   document.querySelector('#return-person').addEventListener('click', () => {
+    if (tableLink) {
+      tableLink.focus({ preventScroll: true });
+      const rect = tableLink.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth) {
+        tableLink.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+      return;
+    }
     const sheet = sheets.find(node => !node.hidden);
     const link = selected && sheet.querySelector('[data-person="' + selected + '"]');
     (link || picker).focus({ preventScroll: true });

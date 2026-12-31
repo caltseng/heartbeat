@@ -406,7 +406,7 @@ for (const width of [390, 1440]) {
       link.click();
       const heading = inspector.querySelector('h3');
       const { top, bottom } = heading.getBoundingClientRect();
-      results.push({
+      const result = {
         width,
         startedAsExpected: width === 390 ? start < 0 : start >= 0 && start < height,
         visible: top >= 0 && bottom <= height,
@@ -414,6 +414,13 @@ for (const width of [390, 1440]) {
         selected: heading.textContent === expected && link.getAttribute('aria-current') === 'true',
         cameraPreserved: sheet.value === '1' && camera() === originalCamera,
         scrolledAsExpected: width === 390 ? win.scrollY < previousY : win.scrollY === previousY
+      };
+      doc.querySelector('#return-person').click();
+      const returned = link.getBoundingClientRect();
+      results.push({
+        ...result,
+        returnedToVisibleLink: doc.activeElement === link && returned.top >= 0 && returned.bottom <= height,
+        returnPreservedCamera: camera() === originalCamera
       });
       if (results.length === 2) finishBrowserCheck(results);
     } catch (error) {
