@@ -78,11 +78,16 @@ export function ambiguousContactMethodHeaders(header: unknown[]) {
   return names.some(name => header.indexOf(name) !== header.lastIndexOf(name));
 }
 
-// Confirm the same row still belongs to exactly one contact before recording a save.
+export function contactMethodRowHolds(contacts: unknown[][], contactId: string, row: number) {
+  const id = (contacts[0] ?? []).indexOf('Contact ID');
+  if (id < 0) return false;
+  const matches = matchingRows(contacts, id, contactId);
+  return matches.length === 1 && matches[0] === row;
+}
+
 export function currentMethods(contacts: unknown[][], contactId: string, row: number): ContactMethods | null {
-  const header = contacts[0] ?? [], id = header.indexOf('Contact ID');
-  const matches = id < 0 ? [] : matchingRows(contacts, id, contactId);
-  if (matches.length !== 1 || matches[0] !== row || isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return null;
+  const header = contacts[0] ?? [];
+  if (!contactMethodRowHolds(contacts, contactId, row) || isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return null;
   const emails = readMethods(header, contacts[row], 'email');
   const phones = readMethods(header, contacts[row], 'phone');
   return emails && phones ? { emails: shown(emails), phones: shown(phones) } : null;

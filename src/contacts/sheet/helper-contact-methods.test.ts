@@ -320,15 +320,27 @@ test('contact info Add refuses a replacement tab with the original title even if
   assert.equal(sheet.writes, 1);
 });
 
-test('contact info Add does not confirm or offer Undo when its ID becomes ambiguous during readback', async t => {
-  const sheet = fakeSheet(values => { values.push([...values[2]]); });
+test('contact info Add warns when a duplicate contact row takes the original row coordinate', async t => {
+  const sheet = movingSheet({ beforeWrite(values) { values.splice(2, 0, [...values[2]]); } });
   sheet.helper.check();
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
   const origin = `http://127.0.0.1:${port}`;
-  const { body } = await api(port, 'POST', '/v1/contact-methods', addRequest, origin);
-  assert.deepEqual([body.state, body.contact, body.saveId, body.notWritten], ['conflict', null, undefined, undefined]);
-  assert.equal(sheet.writes, 1);
+  const { status, body } = await api(port, 'POST', '/v1/contact-methods', {
+    ...addRequest, spreadsheetId: SYNC_ID, selectedTab: SYNC_TAB, selectedGridId: SHEET_GRID_ID
+  }, origin);
+  assert.equal(status, 200);
+  assert.deepEqual(body, { state: 'conflict', contact: null,
+    message: 'Sheet rows or columns moved during the save. Another cell may have changed. Check your Sheet before trying again.' });
+  const email = SYNC_HEADERS.indexOf('Email addresses'), written = '[{"label":"","value":"ben@example.invalid"}]';
+  assert.equal(sheet.writes.length, 1);
+  assert.deepEqual([sheet.values[2][email], sheet.values[3][email]], [written, '[]']);
+  assert.deepEqual(sheet.receipts.map(({ at, ...entry }) => entry), [
+    { kind: 'helper-cell-write', spreadsheetId: SYNC_ID, sheetIds: { selected: SHEET_GRID_ID }, addSheet: null,
+      cells: [{ tab: 'selected', row: 2, column: email, header: 'Email addresses', prior: '[]', written,
+        key: { column: 0, header: 'Contact ID', value: 'contact-b' }, value: written }] },
+    { kind: 'helper-cell-readback', applied: false, moved: true }
+  ]);
   assert.deepEqual((await api(port, 'GET', '/v1/saves', undefined, origin)).body.saves, []);
 });
 

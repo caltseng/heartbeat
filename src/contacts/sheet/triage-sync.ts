@@ -25,7 +25,7 @@ import { createdRowUnchanged, planCreateContact } from './helper-create-contact.
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
-import { ambiguousContactMethodHeaders, contactMethodAdd, contactMethodReadbackMessage, currentMethods,
+import { ambiguousContactMethodHeaders, contactMethodAdd, contactMethodReadbackMessage, contactMethodRowHolds, currentMethods,
   planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
 import type { Notice } from '../core/gwscli-notice.ts';
 import { readGwscli, type GwscliReadLimits } from '../core/gwscli-read.ts';
@@ -961,8 +961,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (plan.kind === 'unchanged') return { state: 'saved', message: contactMethodReadbackMessage(add, plan.current), contact: plan.current };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, moved, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null,
-      cell => cell.written, undefined, false, read =>
-        ambiguousContactMethodHeaders(read('selected')[0] ?? []) || undoMoved(plan.cells, cell => cell.written, read));
+      cell => cell.written, undefined, false, read => {
+        const grid = read('selected');
+        return ambiguousContactMethodHeaders(grid[0] ?? []) || !contactMethodRowHolds(grid, add.contactId, plan.row) ||
+          undoMoved(plan.cells, cell => cell.written, read);
+      });
     if (moved) return { state: 'conflict', message: 'Sheet rows or columns moved during the save. Another cell may have changed. Check your Sheet before trying again.',
       contact: null };
     const after = currentMethods(selected, add.contactId, plan.row);
