@@ -17,6 +17,8 @@ const contacts = (): unknown[][] => [[...HEADERS],
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', 'hh-one'],
   ['contact-c', 'Cy Fixture', '[]', '[]', '[]', '[]', '[4]', '']];
 const edit = (value: Record<string, unknown>) => householdEdit({ kind: 'household-edit', notes: '', ...value });
+const creationForm = (openingContact: string, edit: unknown) =>
+  ({ creationId: '44444444-4444-4444-8444-444444444444', openingContact, edit });
 
 test('household edits are validated as plain bounded text and distinct Contact IDs', () => {
   for (const bad of [{ householdId: null, name: '', members: [] }, { householdId: null, name: 'x'.repeat(121), members: [] },
@@ -165,8 +167,8 @@ test('Undo does not remove a readable household that a merged row joined by name
   const nameColumn = rows[0].indexOf(HOUSEHOLD_NAME_COLUMN);
   const sheet = fakeSheet({ initialContacts: rows }), port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
-  const saved = await api(port, 'POST', '/v1/households', { kind: 'household-edit',
-    householdId: null, name: 'Added household', members: ['contact-c'] });
+  const saved = await api(port, 'POST', '/v1/households', creationForm('contact-c', { kind: 'household-edit',
+    householdId: null, name: 'Added household', members: ['contact-c'] }));
   assert.equal(saved.body.state, 'saved');
   const [save] = (await api(port, 'GET', '/v1/saves')).body.saves;
   rows[2][nameColumn] = 'Added household';
@@ -214,8 +216,8 @@ test('the side panel edits a household through the helper with read-back and Und
   assert.deepEqual((await call('POST', '/v1/saves/undo', { id: membersSave.id })).body, { state: 'saved', message: 'Undone and read back.' });
   assert.deepEqual(sheet.tabs.get(TAB).values.map(row => row[7]), ['Household (review)', 'hh-one', 'hh-one', '']);
 
-  const created = await call('POST', '/v1/households', { kind: 'household-edit', householdId: null, name: 'New Fixtures',
-    notes: '', members: ['contact-c'] });
+  const created = await call('POST', '/v1/households', creationForm('contact-c', { kind: 'household-edit', householdId: null,
+    name: 'New Fixtures', notes: '', members: ['contact-c'] }));
   assert.equal(created.body.state, 'saved');
   assert.match(created.body.household.id, /^hh-[\w-]+$/);
   assert.deepEqual((await call('GET', '/v1/households?contact=contact-c')).body.households.map((h: { name: string }) => h.name), ['New Fixtures']);
@@ -289,14 +291,58 @@ test('checking an interrupted household creation waits for the write, rejects a 
   } finally { finishWrite(); }
 });
 
+for (const layout of ['legacy', 'readable']) {
+  test(`${layout}: a fallback creation with unconfirmed readback is safe to retry on either route`, async t => {
+    const values = layout === 'legacy' ? contacts() : readableContactRows(contacts(), new Map([['hh-one', 'Fixture One']]));
+    let failReadback = false, startedWrite = false;
+    const sheet = fakeSheet({ initialContacts: values, beforeWrite: async () => { startedWrite = true; }, beforeRead: () => {
+      if (failReadback && startedWrite) throw new Error('Synthetic readback unavailable');
+    } });
+    const port = await sheet.helper.listen();
+    t.after(() => sheet.helper.close());
+    const create = (body: unknown) => api(port, 'POST', '/v1/households', body);
+    const call = (method: string, path: string, body?: unknown) => api(port, method, path, body, `http://127.0.0.1:${port}`);
+    const edit = { kind: 'household-edit', householdId: null as null, name: 'New Fixtures', notes: 'Original notes', members: ['contact-c'] };
+    const form = creationForm('contact-c', edit);
+    const expected = { id: `hh-${form.creationId}`, name: edit.name, notes: edit.notes, members: edit.members };
+
+    failReadback = true;
+    assert.equal((await create(form)).status, 500, 'an applied write without a readback is not acknowledged');
+    assert.equal(sheet.writes.length, 1);
+    failReadback = false;
+    const definitions = sheet.tabs.get(HOUSEHOLDS_TAB)!.values;
+    [definitions[1], definitions[2]] = [definitions[2], definitions[1]];
+    [values[1], values[3]] = [values[3], values[1]];
+
+    const retry = await create(form);
+    assert.deepEqual(retry.body, { state: 'saved', message: 'Already saved in the Sheet.', household: expected });
+    const { generation } = (await call('GET', '/v1/households/check')).body;
+    assert.deepEqual((await call('POST', '/v1/households/commit', { ...form, generation })).body, retry.body);
+    const changed = await create({ ...form, edit: { ...edit, name: 'Fixture One', notes: 'Changed notes' } });
+    assert.equal(changed.body.state, 'conflict');
+    assert.equal(changed.body.notWritten, true);
+    assert.deepEqual(changed.body.household, expected);
+    const reopened = await create({ ...form, creationId: '55555555-5555-4555-8555-555555555555' });
+    assert.equal(reopened.body.state, 'conflict');
+    assert.equal(reopened.body.notWritten, true);
+    assert.deepEqual(reopened.body.household, expected);
+    assert.equal((await create(edit)).status, 400, 'unkeyed creation must not write');
+    assert.equal((await create({ ...form, openingContact: '' })).status, 400);
+    assert.equal((await create({ ...form, creationId: 'invalid' })).status, 400);
+    assert.equal(sheet.writes.length, 1);
+    assert.equal(definitions.length, 3, 'only one new definition exists');
+    assert.deepEqual((await call('GET', '/v1/households?contact=contact-c')).body.households, [expected]);
+  });
+}
+
 test('a household save adds the households tab when the Sheet has none', async t => {
   const sheet = fakeSheet();
   sheet.tabs.delete(HOUSEHOLDS_TAB);
   for (const row of sheet.tabs.get(TAB).values.slice(1)) row[7] = '';
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
-  const result = (await api(port, 'POST', '/v1/households', { kind: 'household-edit', householdId: null, name: 'Fixture Home',
-    notes: 'Children: one', members: ['contact-b'] })).body;
+  const result = (await api(port, 'POST', '/v1/households', creationForm('contact-b', { kind: 'household-edit',
+    householdId: null, name: 'Fixture Home', notes: 'Children: one', members: ['contact-b'] }))).body;
   assert.equal(result.state, 'saved');
   assert.ok(sheet.writes[0][3].startsWith('--requests={"addSheet"'), 'the new tab is added in the same batch as its cells');
   assert.deepEqual(sheet.tabs.get(HOUSEHOLDS_TAB).values, [['household_id', 'label', 'notes'], [result.household.id, 'Fixture Home', 'Children: one']]);

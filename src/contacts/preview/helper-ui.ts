@@ -24,6 +24,7 @@ export const HELPER_UI_STYLE = `textarea:focus-visible{outline:2px solid var(--a
 .app-sheet-status .ui-icon-button{width:28px;min-height:28px;margin:-4px -6px -4px 0}
 .app-saves-list{list-style:none;margin:0;padding:0}
 .app-save{display:flex;align-items:center;gap:var(--space-3);min-height:48px;padding:var(--space-2) 0;border-bottom:1px solid var(--line-soft)}
+.app-save-warning{display:block;margin-top:var(--space-1)}
 .app-save:last-child{border-bottom-color:transparent}.app-saves-status:empty{display:none}
 .app-selection>.app-household{border-top:1px solid var(--line-soft);padding-top:var(--space-3)}
 .app-household-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-bottom:var(--space-2)}
@@ -126,13 +127,18 @@ function legacyHouseholdStatus(){
 const savesDialog=$('#app-saves'),sheetSaves=savesDialog.querySelector('.app-sheet-saves'),
 savesList=sheetSaves.querySelector('.app-saves-list'),savesStatus=sheetSaves.querySelector('.app-saves-status');
 async function drawSaves(){
- let saves;
- try{saves=(await helperCall('/v1/saves')).saves;}
+ let saves,message;
+ try{({saves,message}=await helperCall('/v1/saves'));}
  catch(error){savesList.replaceChildren();savesStatus.textContent=error.message;return;}
+ if(saves.some(save=>save.message&&save.message===savesStatus.textContent&&
+  (save.state==='undo-failed'||save.state==='undo-pending')))savesStatus.textContent='';
+ if(message)savesStatus.textContent=message;
  savesList.replaceChildren(...saves.map(save=>{
   const item=el('li','','app-save'),copy=el('span','','ui-row-copy');
   const title=el('strong',save.summary,'ui-ellipsis');title.title=save.summary;
-  copy.append(title,el('small',(save.state==='undone'?'Undone':save.state==='undo-failed'?'Undo not confirmed':'Saved')+' · '+ago(save.at)));
+  const unconfirmed=save.state==='undo-failed'||save.state==='undo-pending';
+  copy.append(title,el('small',(save.state==='undone'?'Undone':unconfirmed?'Undo not confirmed':'Saved')+' · '+ago(save.at)));
+  if(unconfirmed&&save.message)copy.append(el('span',save.message,'app-save-warning'));
   item.append(copy);
   if(save.undoable){
    const undo=el('button','','ui-icon-button ui-ghost');undo.type='button';
@@ -249,15 +255,15 @@ householdForm.onsubmit=async event=>{
   const body={kind:'household-edit',householdId:shownHousehold?.id??null,
    name:householdForm.elements.name.value,notes:householdForm.elements.notes.value,members:draftMembers,
    ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})};
+  const draft={creationId:formId,openingContact:person,edit:body};
   const save=window.heartbeatSaving?.saveHousehold;
   let result;
   if(save){
    const ready=await helperCall('/v1/households/check');
    if(typeof ready?.generation!=='string'||ready.spreadsheetId!==data.sheet.id||ready.selectedTab!==data.sheet.tab)
     throw Error('Heartbeat could not connect to this Sheet. No household edit was sent.');
-   result=await save(()=>helperCall('/v1/households/commit',{
-    generation:ready.generation,creationId:formId,openingContact:person,edit:body}));
-  }else result=await helperCall('/v1/households',body);
+   result=await save(()=>helperCall('/v1/households/commit',{generation:ready.generation,...draft}));
+  }else result=await helperCall('/v1/households',body.householdId===null?draft:body);
   confirmed=result.state==='saved';
   notWritten=result.state==='conflict'&&result.notWritten===true;
   if(householdFormId!==formId)return;
