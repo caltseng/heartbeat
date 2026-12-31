@@ -204,9 +204,9 @@ function coalesceRejections(rejections: NonNullable<PeopleLinks['rejections']>) 
   });
 }
 
-function retainedOwnerPhoneAccounts(reviewedMuse: readonly ReviewedMuse[] = [], ownerPhones?: ReadonlySet<string>) {
+function retainedOwnerPhoneAccounts(reviewedMuse: readonly ReviewedMuse[], ownerPhones: ReadonlySet<string>) {
   const accounts = new Set<string>();
-  if (!ownerPhones?.size) return accounts;
+  if (!ownerPhones.size) return accounts;
   for (const { source, records } of reviewedMuse) {
     if (source !== 'messenger' && source !== 'instagram') continue;
     for (const record of records) record.participants.forEach(({ id, name }, index) => {
@@ -219,16 +219,15 @@ function retainedOwnerPhoneAccounts(reviewedMuse: readonly ReviewedMuse[] = [], 
 }
 
 function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
-  { retainsAddress, reviewedMuse, ownerPhones }: {
+  { retainsAddress, reviewedMuse, retainedPhoneAccounts }: {
     retainsAddress?: (key: string, address: string | null) => boolean;
     reviewedMuse?: readonly ReviewedMuse[];
-    ownerPhones?: ReadonlySet<string>;
+    retainedPhoneAccounts?: ReadonlySet<string>;
   } = {}) {
   const { byAccount } = reviewIndex(graph);
   const resolve = reviewAccountResolver(graph, reviewedMuse);
   const sourceGroups = groupsByAccount(byAccount);
   const attention: ReviewAttention[] = [];
-  const ownerAccounts = retainedOwnerPhoneAccounts(reviewedMuse, ownerPhones);
   function identityProblem(accounts: readonly string[]): ReviewAttention['reason'] | undefined {
     if (accounts.some(account => !resolve(account))) return 'missing-person';
     const nodes = new Set(accounts.flatMap(account => [...byAccount.get(account).nodes]));
@@ -265,7 +264,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
     const groups = person.together ?? [person.identity.accounts];
     const problems: ReviewAttention['reason'][] = [];
     const active = groups.flatMap(accounts => {
-      const reason = accounts.some(account => ownerAccounts.has(account)) ? 'conflict' : identityProblem(accounts);
+      const reason = accounts.some(account => retainedPhoneAccounts?.has(account)) ? 'conflict' : identityProblem(accounts);
       if (reason) { problems.push(reason); return []; }
       const members = accounts.map(account => {
         const current = byAccount.get(account).members;
@@ -328,5 +327,6 @@ function confirmationConflict(person: ConfirmedPerson): ReviewAttention {
   return { kind: 'Confirmation', label: person.displayName, reason: 'conflict' };
 }
 
-export { confirmationConflict, migrateReviewLinks, reviewAccountResolver, reviewPersonKey, reviewSourceGroups, stablePeopleReview, withReviewIdentity };
+export { confirmationConflict, migrateReviewLinks, retainedOwnerPhoneAccounts, reviewAccountResolver, reviewPersonKey, reviewSourceGroups,
+  stablePeopleReview, withReviewIdentity };
 export type { ReviewAttention };

@@ -89,7 +89,7 @@ type ConnectionProjectionOptions = ConnectionOptions & {
   originalPeople?: ReadonlyMap<ReviewedPerson, readonly ReviewedPerson[]>;
 };
 
-function createConnectionContext(options: ConnectionProjectionOptions) {
+function createConnectionContext(options: ConnectionProjectionOptions, checkRetainedOwnerAccounts: boolean) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
     gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null, separateRosterSlots, sheetAliases,
     participantIdentities = null, collectLinkEvidence = false, mailboxReviewRefs = new Set<string>() } = options;
@@ -152,7 +152,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const contactEmailKey = contacts?.some(contact => contact.sheet) ? mailboxKey : emailKey;
   const contactFor = contactLookup(contacts ?? [], contactEmailKey);
   const linkEvidence: ConnectionModel['linkEvidence'] = collectLinkEvidence ? new Map() : undefined;
-  const reviewAccounts = collectLinkEvidence || peopleLinks?.stableReview ? new Map<ChartMember, string>() : null;
+  const reviewAccounts = collectLinkEvidence || peopleLinks?.stableReview || checkRetainedOwnerAccounts ? new Map<ChartMember, string>() : null;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, promotedApprovals, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, contactPortraitKeys, photoSources, contactForNode, ownerContacts,
@@ -1504,6 +1504,7 @@ function collectGmailEntries(context: ConnectionContext) {
 type ReviewedPerson = NonNullable<ConnectionOptions['peopleLinks']>['people'][number];
 type ConflictingPerson = (person: ReviewedPerson) => void;
 interface ReviewConflicts {
+  retainedPhoneAccounts?: ReadonlySet<string>;
   onSheetConflict?: ConflictingPerson;
   onMailboxConflict?: ConflictingPerson;
   onOwnerPhoneConflict?: ConflictingPerson;
@@ -1513,7 +1514,8 @@ function entryHasOwnerPhone(phones: ReadonlySet<string>, entry: ConnectionContex
   return entry.platform !== 'groupme' && hasOwnerPhone(phones, entry.name);
 }
 
-function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMailboxConflict, onOwnerPhoneConflict }: ReviewConflicts = {}) {
+function joinConfirmedPeople(context: ConnectionContext,
+  { retainedPhoneAccounts, onSheetConflict, onMailboxConflict, onOwnerPhoneConflict }: ReviewConflicts = {}) {
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Join confirmed identities without using display photos as identity evidence. Preserve legacy Facebook pairing conflicts.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
@@ -1545,8 +1547,10 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const literalOwnerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...literalGmail?.owner ?? []];
   const literalOwner = { emails: new Set(literalOwnerAddresses.map(emailKey)), phones: ownerPhones, keyOfEmail: emailKey };
   const people = peopleLinks?.people ?? [];
-  const phoneOwnerRoots = new Set(people.length && ownerPhones.size ? entries.flatMap(entry =>
-    entryHasOwnerPhone(ownerPhones, entry) ? [find(entry.key)] : []) : []);
+  const phoneOwnerRoots = new Set(people.length && ownerPhones.size ? entries.flatMap(entry => {
+    const account = context.reviewAccounts?.get(entry.member);
+    return (entryHasOwnerPhone(ownerPhones, entry) || account && retainedPhoneAccounts?.has(account)) ? [find(entry.key)] : [];
+  }) : []);
   const contactsBySource = new Map((contacts ?? []).map(contact => [contact.sourceKey, contact]));
   const contactForKey = (key: string) =>
     (peopleLinks?.stableReview ? context.sheetAliases?.get(key)?.contact : undefined) ?? contactsBySource.get(key);
@@ -3660,7 +3664,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
 
 function connectionModel(options: ConnectionProjectionOptions, conflicts?: ReviewConflicts): ConnectionModel {
   const buildAt = options.buildAt ?? new Date().toISOString();
-  const context = createConnectionContext(options);
+  const context = createConnectionContext(options, Boolean(conflicts?.retainedPhoneAccounts?.size));
   collectMuseEntries(context, Date.parse(buildAt));
   const { titleGroups, owner } = collectTextEntries(context, buildAt);
   collectWhatsAppEntries(context, options.whatsapp, buildAt);
@@ -3673,7 +3677,8 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
     const peopleLinks = { ...options.peopleLinks, people: options.peopleLinks.people.filter(person => !held.has(person)) };
     // Recollect address evidence without the held members before validating any other approvals.
     return connectionModel({ ...options, buildAt, peopleLinks, mailboxReviewRefs },
-      { onSheetConflict: conflicts.onSheetConflict, onOwnerPhoneConflict: conflicts.onOwnerPhoneConflict });
+      { retainedPhoneAccounts: conflicts.retainedPhoneAccounts, onSheetConflict: conflicts.onSheetConflict,
+        onOwnerPhoneConflict: conflicts.onOwnerPhoneConflict });
   }
   // Keep the group's link evidence separate from display-name joins in the chart.
   const groupEvidence = groupReviewEvidence(context);
@@ -3784,7 +3789,7 @@ function contactSnapshotGraph({ snapshot, observations, whatsapp, muse, photos, 
       if (conflicts && original.size) {
         const report = (onConflict?: ConflictingPerson): ConflictingPerson | undefined => onConflict &&
           (person => (original.get(person) ?? [person]).forEach(onConflict));
-        conflicts = { onSheetConflict: report(conflicts.onSheetConflict), onMailboxConflict: report(conflicts.onMailboxConflict),
+        conflicts = { ...conflicts, onSheetConflict: report(conflicts.onSheetConflict), onMailboxConflict: report(conflicts.onMailboxConflict),
           onOwnerPhoneConflict: report(conflicts.onOwnerPhoneConflict) };
       }
     }

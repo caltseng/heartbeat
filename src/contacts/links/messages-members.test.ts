@@ -783,10 +783,17 @@ test('saved People links hold a source account that matches the captured owner p
   const upgraded = save('upgraded.json', imported.migratedPeopleLinks);
   const refreshed = save('refreshed.json', { ...muse, retrievedAt: runA, records: muse.records.slice(1) });
   const retained = { ...options, museFiles: [refreshed], reviewedMuseFiles: [museFile] };
+  const refreshedLinks = save('refreshed-links.json', { schemaVersion: 3, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: loadContactImport(retained).linkReviewEvidence, rejections: [],
+    people: [confirmation(cy, 1), confirmation(bo, 2)] });
+  const refreshedImport = loadContactImport({ ...retained, peopleLinksFile: refreshedLinks });
+  const refreshedUpgrade = save('refreshed-upgrade.json', refreshedImport.migratedPeopleLinks);
   for (const [result, hasPhoneLabel] of [
     [imported, true],
     [loadContactImport({ ...options, peopleLinksFile: upgraded }), true],
     [loadContactImport({ ...retained, peopleLinksFile }), false],
+    [refreshedImport, false],
+    [loadContactImport({ ...retained, peopleLinksFile: refreshedUpgrade }), false],
     [loadContactImport({ ...retained, peopleLinksFile: upgraded }), false]
   ] as const) {
     assert.deepEqual(result.peopleLinks.people.map(person => person.displayName), [bo.displayName]);

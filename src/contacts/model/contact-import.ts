@@ -26,7 +26,8 @@ import { isTimeZone } from '../core/period.ts';
 import { gmailPeople, memberRef, messagesOwnerPhones, reviewContactAllowed } from './connection-identity.ts';
 import { mailboxKey, phoneResolver } from '../core/identity.ts';
 import { contactSnapshotGraph } from './connection-graph.ts';
-import { confirmationConflict, migrateReviewLinks, reviewSourceGroups, stablePeopleReview, type ReviewAttention } from './people-review.ts';
+import { confirmationConflict, migrateReviewLinks, retainedOwnerPhoneAccounts, reviewSourceGroups, stablePeopleReview,
+  type ReviewAttention } from './people-review.ts';
 import type { PeopleLinks } from './connection-types.ts';
 import { parseCriticalFieldExclusion, type CriticalFieldExclusion } from './field-coverage.ts';
 
@@ -572,6 +573,9 @@ function loadReviewedContactImport(options: ContactImportOptions) {
   const { sheetReviewReceipt: receipt, peopleLinks, migratedPeopleLinks } = imported;
   const originalPeopleLinks = imported.originalPeopleLinks;
   const migratingPeople = imported.changedSheetReview || imported.translatedLegacy;
+  const retainedPhoneAccounts = peopleLinks && imported.reviewedMuse.length ?
+    retainedOwnerPhoneAccounts(imported.reviewedMuse, messagesOwnerPhones(imported.observations?.threads)) : undefined;
+  const pinnedPhoneAccounts = peopleLinks?.reviewEvidenceDigest ? retainedPhoneAccounts : undefined;
   const reviewAttention: ReviewAttention[] = [];
   const heldOwnerPhonePeople: PeopleLinks['people'] = [];
   let savedPeople: PeopleLinks['people'] | undefined;
@@ -587,7 +591,7 @@ function loadReviewedContactImport(options: ContactImportOptions) {
     // The original persisted review may already predate Gmail mailbox equivalence.
     contactSnapshotGraph({ ...baseline, muse: baseline.graphMuse,
       mailboxReviewRefs: new Set(baseline.peopleLinks?.mailboxReviewRefs) },
-      { onMailboxConflict: () => {}, onOwnerPhoneConflict: () => {} });
+      { retainedPhoneAccounts: pinnedPhoneAccounts, onMailboxConflict: () => {}, onOwnerPhoneConflict: () => {} });
   }
   const mailboxReviewRefs = new Set(peopleLinks?.mailboxReviewRefs ?? []);
   const withoutReview = peopleLinks && contactSnapshotGraph({ ...imported, muse: imported.graphMuse, peopleLinks: null,
@@ -599,7 +603,7 @@ function loadReviewedContactImport(options: ContactImportOptions) {
       const { people, rejections, attention, savedPeople: saved, savedRejections: rejected } = stablePeopleReview(peopleLinks, withoutReview,
         sheetContactsBy(imported.snapshot, 'sourceKey'), {
           retainsAddress: retainsAddress && ((key, address) => retainsAddress(key, address, false)),
-          reviewedMuse: imported.reviewedMuse, ownerPhones: messagesOwnerPhones(imported.observations?.threads)
+          reviewedMuse: imported.reviewedMuse, retainedPhoneAccounts
         });
       savedPeople = saved;
       savedRejections = rejected;
@@ -633,6 +637,7 @@ function loadReviewedContactImport(options: ContactImportOptions) {
       }
     };
     contactSnapshotGraph({ ...imported, muse: imported.graphMuse, mailboxReviewRefs: new Set(mailboxReviewRefs) }, {
+      retainedPhoneAccounts: pinnedPhoneAccounts,
       onSheetConflict: peopleLinks.stableReview || receipt && migratingPeople && migratedPeopleLinks ? needsAttention : undefined,
       onOwnerPhoneConflict: person => {
         heldOwnerPhonePeople.push(person);
@@ -656,7 +661,8 @@ function loadReviewedContactImport(options: ContactImportOptions) {
       const options = { ...old, muse: old.graphMuse, collectLinkEvidence: true,
         peopleLinks: originalPeopleLinks, mailboxReviewRefs: new Set(originalPeopleLinks.mailboxReviewRefs) };
       const before = contactSnapshotGraph({ ...options, peopleLinks: null });
-      const after = contactSnapshotGraph(options, { onMailboxConflict: () => {}, onOwnerPhoneConflict: () => {} });
+      const after = contactSnapshotGraph(options,
+        { retainedPhoneAccounts: pinnedPhoneAccounts, onMailboxConflict: () => {}, onOwnerPhoneConflict: () => {} });
       const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs,
         { activeRejections: peopleLinks.rejections, legacyRejectionKeys });
       imported.migratedPeopleLinks = packedPeopleReview(migrated).packed;
