@@ -20,6 +20,7 @@ import { CHART_PREFERENCES_SCRIPT } from './chart-preferences.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
 import type { ConnectionModel, GraphChat, GraphNode, MuseSource, PeopleLinks } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
+import { triageActivity } from './triage-activity.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { comparableName } from '../core/identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -4013,6 +4014,61 @@ test('a group with per-member dates rings and lists each member by the same date
   const { dashboard } = renderWorkspace({ snapshot, graph: model, activityGraph: model, observations: null, suggestions: [], buildAt });
   const recent: [string, string][] = JSON.parse(dashboard.match(/id="home-recent-data" type="application\/json">(.*?)<\/script>/)[1]);
   assert.deepEqual(recent.map(([key, day]) => [key, day]), [[bo.sheetContactKey, bo.lastActivity], [ann.sheetContactKey, ann.lastActivity]]);
+});
+
+test('Gmail replies use mailbox eligibility while blind recipients change directness without appearing', () => {
+  const buildAt = '2026-03-12T12:00:00Z', owner = 'fixture.owner@gmail.com';
+  const address = 'ada.fixture+test@googlemail.com', blind = 'blind@example.invalid', exact = 'bo+tag@example.invalid';
+  const ownerCopy = 'owner-copy@example.invalid';
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: buildAt, asOf: buildAt,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ['ada', 'Ada Fixture', [], [{ label: 'Home', value: address }], [], [], [], ''],
+    ['owner', 'Owner Fixture', [], [{ label: 'Home', value: ownerCopy }], [], [], [], '']] }] })), 'synthetic', buildAt);
+  const row = (day: string, direction: GmailRow['direction'], from: string, to: string[], bcc?: string[]): GmailRow =>
+    ({ timestamp: `2026-03-${day}T12:00:00Z`, direction, from, to, cc: [], bcc });
+  const gmail = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: '2026-03-13T00:00:00Z',
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+    row('01', 'sent', owner, [address], ['fixtureowner+copy@googlemail.com', 'adafixture@gmail.com', ownerCopy]),
+    row('08', 'received', 'adafixture@gmail.com', ['fixtureowner+reply@gmail.com']),
+    row('09', 'sent', owner, [address], [blind]), row('01', 'sent', owner, [exact]),
+    row('10', 'received', 'bo@example.invalid', [owner])
+  ] };
+  const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture' });
+  const graph = connectionModel({ observations: null, gmail, contacts: snapshot.contacts, selfLinks, timeZone: 'UTC', buildAt });
+  const chats = graph.chats.filter(chat => chat.platform === 'gmail');
+  const byAddress = graph.gmailDirect?.chats;
+  assert.ok(byAddress);
+  assert.equal(chats.find(chat => chat.id === byAddress.get(address))?.latest, '2026-03-08T12:00:00Z');
+  assert.equal(chats.find(chat => chat.id === byAddress.get(exact))?.latest, '2026-03-01T12:00:00Z');
+  assert.deepEqual(chats.filter(chat => chat.kind === 'shared-email').map(chat => [chat.latest, chat.members.length]),
+    [['2026-03-09T12:00:00Z', 1]]);
+  assert.equal(byAddress.has('adafixture@gmail.com'), false);
+  assert.doesNotMatch(JSON.stringify([graph.nodes, chats, [...graph.fieldTrace?.chats.keys() ?? []]]),
+    /(?:blind|owner-copy)@example\.invalid/);
+  const activity = triageActivity(snapshot, graph, null, gmail).get(snapshot.contacts[0].id);
+  assert.deepEqual([activity?.day, activity?.days, activity?.group], ['2026-03-01', 1, false]);
+});
+
+test('Gmail Activity keeps a direct alias reply when the earlier send had a blind recipient', () => {
+  const buildAt = '2026-03-12T12:00:00Z', owner = 'owner@example.invalid';
+  const saved = 'ada.fixture@gmail.com', other = 'adafixture+other@googlemail.com';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${saved}\n`), 'synthetic', buildAt);
+  const sent = { direction: 'sent' as const, from: owner, cc: [] as string[] };
+  const gmail = { account: owner, coverage: { start: '2026-03-01T00:00:00Z', end: buildAt,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [
+    { ...sent, timestamp: '2026-03-01T12:00:00Z', to: [other], providerThreadId: 'other' },
+    { ...sent, timestamp: '2026-03-02T12:00:00Z', to: [saved], bcc: ['blind@example.invalid'], providerThreadId: 'saved' },
+    { direction: 'received' as const, timestamp: '2026-03-03T12:00:00Z', from: 'adafixture@gmail.com',
+      to: [owner], cc: sent.cc, providerThreadId: 'saved' }
+  ] };
+  const graph = connectionModel({ observations: null, gmail, contacts: snapshot.contacts, timeZone: 'UTC', buildAt });
+  const direct = graph.chats.find(chat => chat.id === graph.gmailDirect?.chats.get(saved));
+  assert.deepEqual([direct?.kind, direct?.latest], ['one-to-one', '2026-03-03T12:00:00Z']);
+  const shared = graph.chats.find(chat => chat.platform === 'gmail' && chat.kind === 'shared-email');
+  assert.deepEqual([shared?.latest, shared?.members.length], ['2026-03-02T12:00:00Z', 1]);
+  assert.doesNotMatch(JSON.stringify([graph.nodes, graph.chats]), /blind@example\.invalid/);
 });
 
 test('Gmail keeps morning correspondence and ignores future-only conversations at a noon build', () => {

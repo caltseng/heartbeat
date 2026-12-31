@@ -152,6 +152,41 @@ test('creating a readable contact writes plain fields and refuses Undo after a h
   assert.equal(createdRowUnchanged(plan, enteredCells(written), written), false);
 });
 
+test('legacy and readable merge plans agree on the fuller row and break ties by Sheet order', () => {
+  const project = (rows: unknown[][]) => projectPreviewSheet(encode(snapshot(rows)), 'private', now);
+  for (const { details, survivor, duplicate } of [
+    { details: ['Later Alias', { 'First Name': 'Other', 'Last Name': 'Alias' }], survivor: 'later', duplicate: 'first' },
+    { details: ['Later Alias'], survivor: 'first', duplicate: 'later' },
+  ]) {
+    const legacy = [
+      ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows',
+        'Household (review)', MERGED_INTO_COLUMN],
+      ['first', 'First Fixture', '[]', '[{"label":"","value":"first@example.invalid"}]', '[]', '[]', '[]', '', ''],
+      ['later', 'Later Fixture', JSON.stringify(details), '[]', '[]', '[]', '[]', '', ''],
+      ['existing', 'Existing Alias', '[]', '[]', '[]', '[]', '[]', '', 'first'],
+    ];
+    const readable = readableContactRows(legacy, names);
+    const apply = (rows: unknown[][]) => {
+      const values = enteredCells(rows);
+      const { cells, ...review } = planSheetMerge({ sheetId: 7, values, entered: values }, project(values), ['later', 'first'],
+        { limit: 30, isBusiness: () => false });
+      const written = withMergeCells<unknown>(values, cells, cell => cell.written);
+      const merged = project(written);
+      assert.deepEqual(merged.contacts.map(contact => contact.id), [survivor]);
+      assert.deepEqual(merged.sheet.aliases?.map(alias => [alias.id, alias.targetId]).sort(),
+        [[duplicate, survivor], ['existing', survivor]].sort());
+      assert.deepEqual(merged.contacts[0].sheet.fields['Name details'], details);
+      assert.deepEqual(merged.contacts[0].sheet.fields['Email addresses'], [{ label: '', value: 'first@example.invalid' }]);
+      return { review, written };
+    };
+    const before = apply(legacy), after = apply(readable);
+    assert.equal(before.review.survivor, survivor);
+    assert.deepEqual(after.review, before.review);
+    const sheetValues = (rows: unknown[][]) => rows.map(row => row.map(cell => cell ?? ''));
+    assert.equal(contactRowParity(sheetValues(before.written), sheetValues(after.written), names), 3);
+  }
+});
+
 test('readable merge keeps inherited method details and pins unchanged companions for Undo', () => {
   const legacy = people();
   legacy[4][3] = '[{"label":"","value":"robin@example.invalid"}]';

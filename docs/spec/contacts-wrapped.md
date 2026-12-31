@@ -1,25 +1,26 @@
 # Connection Wrapped
 
-`contacts:wrapped` uses [preview import flags](contacts-preview.md) except tag
-catalogues and proposals. It writes immutable `wrapped.json`, `wrapped.md` and
-`wrapped-summary.json` to a fresh, empty [private folder](../privacy.md),
-without account/network access or source changes.
+`contacts:wrapped` accepts [preview flags](contacts-preview.md) except tag
+catalogues/proposals. Offline and read-only on sources, it writes immutable
+`wrapped.json`, `wrapped.md`, `wrapped-summary.json` to an empty
+[private folder](../privacy.md).
 
-Use `--year` or twelve calendar months through inclusive `--as-of` in `--time-zone`.
-Default: local day before coverage ends (Messages, then Gmail), otherwise the
-saved Messages as-of date.
+Use `--year` or twelve months through inclusive `--as-of` in `--time-zone`.
+Default: day before coverage ends (Messages, then Gmail), otherwise saved
+Messages as-of.
 
-Summary: coverage (requested/observed months, retrieval times, completeness,
-exclusions, identity-only counts), availability, counts, ranks, ties and months.
-Cards rank dated direct activity for saved people by source, months by distinct
-people, repeat connections and current Sheet circles.
-Never sum overlapping lineages.
+Summary: requested/observed months, retrieval times, completeness, exclusions,
+identity-only counts, availability, counts, ranks and ties.
 
-Gmail follows graph eligibility (confirmed mailbox, known direction, date,
-sender). Audit ineligible rows separately. Deduplicate by provider message ID,
-otherwise timestamp, direction and address headers. Shared mail never credits
-individual contacts or adds observed months.
+Inferred dates need original capture support, not combined coverage. Equivalent
+copies count once using a supporting capture; verified dates need only the report window.
 
-Explain unavailable cards. Reserve "Heartbeat Wrapped" for complete, gap-free,
-fully placed coverage. No new-friend, reconnection, gap, trend, milestone,
-strength or percentage claims.
+Audit Gmail exclusions (unconfirmed mailbox, unknown direction, missing date or
+sender). Deduplicate by provider message ID, otherwise timestamp, direction and
+address headers. Shared mail adds no person credit or observed months.
+
+Cards rank saved people by dated unique direct activity per source, months by
+distinct people, repeat connections and current Sheet circles. Don't sum
+overlapping lineages. Explain ties/unavailable cards. "Heartbeat Wrapped"
+requires complete, gap-free, fully placed coverage. No new-friend,
+reconnection, gap, trend, milestone, strength or percentage claims.

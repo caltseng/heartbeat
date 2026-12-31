@@ -5,7 +5,7 @@ import { observedActivityDay } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
-import { memberChatActivity } from '../model/connection-identity.ts';
+import { gmailDirectLookup, gmailMailboxKey, memberChatActivity } from '../model/connection-identity.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true; exactName?: true }
@@ -160,10 +160,14 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel, obser
     if (chat?.kind === 'one-to-one') record(chat, observedActivityDay(message), false);
   }
   const mail = graph.gmailDirect;
-  if (gmail && mail) for (const row of gmail.observations) {
-    if (row.direction !== 'sent' || !row.from || !mail.owner.has(row.from)) continue;
-    const others = [...new Set([...row.to, ...row.cc])].filter(address => !mail.owner.has(address));
-    if (others.length === 1) record(chats.get(mail.chats.get(others[0]) ?? ''), dayOf(row.timestamp), false);
+  if (gmail && mail) {
+    const direct = gmailDirectLookup(mail.owner, graph.fieldTrace?.chats, mail.correspondents,
+      gmail.observations, gmailMailboxKey(mail.mailboxConflicts));
+    for (const row of gmail.observations) {
+      if (row.direction !== 'sent' || row.timestamp === null || Date.parse(row.timestamp) > buildInstant) continue;
+      const { chat } = direct(row);
+      if (chat) record(chats.get(chat), dayOf(row.timestamp), false);
+    }
   }
   const ownerSentMail = new Set([...evidence].filter(([, rows]) =>
     rows.some(row => row.source === PLATFORMS.gmail)).map(([id]) => id));

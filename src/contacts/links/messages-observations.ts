@@ -757,10 +757,8 @@ function combineSourceGroups(groups: SavedObservations[][]): MergedObservations 
       completeness: parts.some(part => !part.coverage || part.coverage.completeness === 'unknown') ? 'unknown' : 'partial',
       basis: `Separate Messages sources: ${sourceGroups.map(group =>
         `source-${group.sourceGroup}: ${group.coverage?.basis ?? 'Scope unknown'}`).join('; ')}` },
-    messages: parts.flatMap((part, index) => part.messages.map(row => {
-      const moved = { ...row, threadUiId: relabel(row.threadUiId, index) };
-      return { ...moved, requestedWindowMembership: windowMembership(moved, period) };
-    })),
+    messages: parts.flatMap((part, index) =>
+      part.messages.map(row => ({ ...row, threadUiId: relabel(row.threadUiId, index) }))),
     gaps, ...(groupThreads.length || parts.some(part => part.groupThreads) ? { groupThreads } : {}),
     threads: parts.flatMap((part, index) => (part.threads ?? []).map(thread => ({ ...thread, threadUiId: relabel(thread.threadUiId, index) }))),
     sourceProvenance: parts.flatMap(part => part.sourceProvenance ?? []),
@@ -769,8 +767,8 @@ function combineSourceGroups(groups: SavedObservations[][]): MergedObservations 
 
 // Combines saved batches of one Google Messages source in retrieval order. Provider conversation IDs are stable, so their
 // repeated messages deduplicate; snapshot-local IDs match only within one capture scope (runId + fixed asOf for incremental
-// batches, otherwise a single batch) and are never claimed stable across unrelated snapshots. The earliest saved
-// observation always wins; later differing copies are counted and disclosed, never silently replacing earlier data.
+// batches, otherwise a single batch) and are never claimed stable across unrelated snapshots. Conflicting observations
+// keep the earliest message data; equivalent copies can supply eligibility from their own capture window.
 function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations {
   requireValue(new Set(inputs.map(batch => batch.namespace)).size === 1 &&
     new Set(inputs.map(batch => batch.period.timeZone)).size === 1, ACCOUNT_MISMATCH);
@@ -856,14 +854,24 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
     }
     let added = 0, overlapping = 0, conflicts = 0;
     for (const row of batch.messages) {
-      const merged = { ...row, threadUiId: ids.get(row.threadUiId), requestedWindowMembership: windowMembership(row, period) };
+      // Membership is evidence from the original batch, not the merged reporting span.
+      const merged = { ...row, threadUiId: ids.get(row.threadUiId) };
       const key = JSON.stringify([merged.threadUiId, row.messageUiId]), existing = messages.get(key);
       if (!existing) { messages.set(key, merged); added++; continue; }
       overlapping++;
-      // Capture time is when the UI was read, not message data, so re-observing an unchanged message is not a conflict.
+      // Capture time and window membership can differ without the message data changing.
       const comparable = (value: Observation) => ({ ...value, requestedWindowMembership: null as string | null,
+        possibleInstantRange: value.possibleInstantRange && {
+          startInclusive: Date.parse(value.possibleInstantRange.startInclusive),
+          endExclusive: Date.parse(value.possibleInstantRange.endExclusive)
+        },
         uiLabels: value.uiLabels ? { ...value.uiLabels, observedAt: null as string | null } : undefined });
-      if (!isDeepStrictEqual(comparable(existing), comparable(merged))) conflicts++;
+      if (!isDeepStrictEqual(comparable(existing), comparable(merged))) {
+        conflicts++;
+      } else if (existing.requestedWindowMembership !== 'inferred-inside' &&
+        merged.requestedWindowMembership === 'inferred-inside') {
+        messages.set(key, merged);
+      }
     }
     for (const group of batch.groupThreads ?? []) {
       const id = ids.get(group.threadUiId), existing = groups.get(id);
