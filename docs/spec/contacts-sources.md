@@ -149,15 +149,13 @@ both plans, and remaining runs. Separately approve `--seed-from` with an
 empty sibling and digest-verified predecessors. Exit 2 lists unfinished work.
 Never retry `omittedContent`, even via Takeout.
 
-Repeat `--gmail` for ledgers or their parent. Merge only owner-confirmed copies
-by message ID; keep unconfirmed originals and their dates as evidence only.
-An unconfirmed copy cannot trigger deduplication within a single confirmed
-copy or activate Gmail naming in Connections.
-Threads, names, and activity recency cannot regress without `--gmail-remove`.
-For an inflated legacy floor, set `--gmail-previous` to the prior build's
-`contact-import.json` and include its original Gmail inputs. Only an exact
-digest match and coverage replay migrate the manifest floor. Published floors
-remain enforced; use `--gmail-remove` for intended losses.
+Repeat `--gmail` for ledgers or their parent. Deduplicate across confirmed
+copies by message ID. Unconfirmed originals and dates remain evidence only:
+they neither deduplicate a lone confirmed copy nor enable Connections naming.
+Threads, names, and recency cannot regress without `--gmail-remove`.
+To correct an inflated legacy manifest floor, pass the prior `contact-import.json`
+as `--gmail-previous` and include its original inputs. Migration requires matching
+digests and coverage replay. Published floors still apply.
 Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or
 account sender means sent; otherwise received. Exclude drafts, out-of-window
 messages, and content.
