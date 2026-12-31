@@ -53,10 +53,14 @@ export const GMAIL_TAKEOUT_MAX_BYTES = 64 * 1024 * 1024;
 export const GMAIL_TAKEOUT_MAX_MESSAGES = 250000;
 export const GMAIL_TAKEOUT_MAX_HEADER = 64 * 1024;
 
+// A copy with known direction, sender and date owns the attribution of a message whose other copy has unknown direction,
+// whichever copy is newer.
 function knownGmailAttribution(older: GmailRow, newer: GmailRow) {
-  if (newer.direction !== 'unknown' || older.direction === 'unknown' || older.from === null || older.timestamp === null)
-    return {};
-  const { direction, from, to, cc, timestamp, internalDate, directionEvidence } = older;
+  const attributed = (row: GmailRow) => row.direction !== 'unknown' && row.from !== null && row.timestamp !== null;
+  const known = newer.direction === 'unknown' && attributed(older) ? older :
+    older.direction === 'unknown' && attributed(newer) ? newer : null;
+  if (!known) return {};
+  const { direction, from, to, cc, timestamp, internalDate, directionEvidence } = known;
   return { direction, from, to, cc, timestamp, internalDate, directionEvidence,
     providerThreadId: older.providerThreadId ?? newer.providerThreadId };
 }

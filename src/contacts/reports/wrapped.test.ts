@@ -229,7 +229,7 @@ test('Wrapped counts eligible Gmail messages by provider ID, not headers or thre
   assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
 });
 
-test('Wrapped retains eligible attribution after a newer unknown Gmail copy', () => {
+test('Wrapped retains eligible attribution over an unknown Gmail copy in either order', () => {
   const owner = 'owner@example.invalid', peer = 'ada@example.invalid', asOf = '2026-06-01T00:00:00Z';
   const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${peer}\n`), 'synthetic', asOf);
   const row: GmailRow = { providerMessageId: 'message-1', providerThreadId: 'thread-1', direction: 'sent',
@@ -237,16 +237,18 @@ test('Wrapped retains eligible attribution after a newer unknown Gmail copy', ()
   const older: GmailSource = { account: owner, inputDigest: 'older-fixture', retrievedAt: '2026-04-01T00:00:00Z',
     coverage: { start: '2026-01-01T00:00:00Z', end: asOf, completeness: 'partial', basis: 'Synthetic fixture' },
     observations: [row] };
-  const gmail = mergeGmailSources([{
-    ...older, inputDigest: 'newer-fixture', retrievedAt: asOf,
-    observations: [{ ...row, direction: 'unknown', from: null, to: [], cc: ['bee@example.invalid'], timestamp: null }]
-  }, older]);
-  const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
-  const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, timeZone: 'UTC', buildAt: asOf });
-  const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
-  assert.equal(gmail.duplicatesRemoved, 1);
-  assert.deepEqual(report.window.observedMonths, ['2026-03']);
-  assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 1]]);
+  const unknown: GmailRow = { ...row, direction: 'unknown', from: null, to: [], cc: ['bee@example.invalid'], timestamp: null };
+  for (const [eligibleAt, unknownAt] of [['2026-04-01T00:00:00Z', asOf], [asOf, '2026-04-01T00:00:00Z']]) {
+    const gmail = mergeGmailSources([
+      { ...older, inputDigest: 'unknown-fixture', retrievedAt: unknownAt, observations: [unknown] },
+      { ...older, retrievedAt: eligibleAt }]);
+    const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
+    const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, timeZone: 'UTC', buildAt: asOf });
+    const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
+    assert.equal(gmail.duplicatesRemoved, 1);
+    assert.deepEqual(report.window.observedMonths, ['2026-03'], unknownAt);
+    assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 1]], unknownAt);
+  }
 
   const supplemented = mergeGmailSources([{
     ...older, observations: [{ ...row, to: [] }]
