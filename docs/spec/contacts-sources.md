@@ -143,21 +143,20 @@ show five messages) hiding a matched address are read. Run-chain threads are
 never reread; `--saved-gmail` ones only when search shows a newer message.
 Ordering by latest activity can leave a date one thread stale.
 
-Content stops the run unsaved; responses save verbatim with digests in
+Content stops the run unsaved. Save responses verbatim with digests in
 `gmail-gwscli-metadata.json`. Retry search twice; stop after two consecutive
-failures. The report gives threads per query type, contacts covered, reads saved
-versus the full people and old plans, and runs left. Approve `--seed-from`
-separately: empty sibling folder, unchanged predecessors verified by digest.
-Exit 2 lists unfinished work. Never retry `omittedContent`, including via Takeout.
+failures. Report threads by query type, contact coverage, reads saved against
+both plans, and remaining runs. `--seed-from` needs separate approval, an empty
+sibling folder and digest-verified predecessors. Exit 2 lists unfinished work.
+Never retry `omittedContent`, even via Takeout.
 
-Repeat `--gmail` with ledgers or their parent folder. Merge by message ID,
-keeping older evidence. Losing threads, names or latest date against saved
-inputs, `--gmail-previous` or `gmail-coverage.json` fails unless `--gmail-remove`.
-Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or the
-account as sender means sent; other senders mean received. Exclude drafts and
-out-of-window messages; reject content.
-When a saved run repeats a message ID, prefer a copy with a date, sender and
-known direction, and keep captured Bcc recipients from both copies.
+Repeat `--gmail` with ledgers or their parent folder. Merge message IDs without
+losing older evidence. Losing threads, names or latest date against saved
+inputs, `--gmail-previous` or `gmail-coverage.json` requires `--gmail-remove`.
+Keep `date` (not `internalDate`), labels and sender/To/Cc/Bcc. SENT or owner
+sender means sent; other senders mean received. Exclude drafts and out-of-window
+mail; reject content. Within a run, prefer duplicates with dated, known
+attribution (sender and direction); retain both Bcc sets.
 
 ### Local Gmail Takeout import
 
