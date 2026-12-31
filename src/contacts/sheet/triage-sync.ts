@@ -878,11 +878,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   async function recentSaves() {
-    if (!mergeLog.entries.length) return { saves: saves.list([]) };
+    if (mergeLog.entries.every(entry => entry.state === 'undo-failed'))
+      return { saves: saves.list([...mergeLog.entries]) };
     const live = await read(checkedGridId, true);
     rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
-    return { saves: saves.list(mergeLog.entries.filter(({ merge, cells }) =>
-      matchesMerge(live, cells, merge, 'after', cell => cell.written))) };
+    return { saves: saves.list(mergeLog.entries.filter(({ merge, cells, state }) =>
+      state === 'undo-failed' || matchesMerge(live, cells, merge, 'after', cell => cell.written))) };
   }
 
   async function editHousehold(body: unknown, form?: { id: string; openingContact: string }) {
@@ -972,6 +973,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const id = (body as { id?: unknown } | null)?.id;
     const entry = saves.get(id) ?? mergeLog.entries.find(save => save.id === id);
     if (!entry) return { state: 'conflict', message: 'This save is no longer listed.' };
+    if (entry.state === 'undo-failed') return { state: 'conflict', message: entry.message ?? 'This save cannot be undone.' };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
     const created = entry.kind === 'created-contact';
     const selected = await read(checkedGridId, created || entry.merge !== undefined);
@@ -1009,7 +1011,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     // A write that may have landed on another contact is never reported as undone or retried; its receipt holds every prior value.
     const applied = written && !moved;
     const message = moved ? UNDO_MOVED_MESSAGE : applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
-    if (!entry.merge) {
+    if (entry.merge && moved) {
+      mergeLog.markUndoMoved(entry.id);
+    } else if (!entry.merge) {
       entry.state = applied ? 'undone' : 'undo-failed';
       entry.message = message;
     }

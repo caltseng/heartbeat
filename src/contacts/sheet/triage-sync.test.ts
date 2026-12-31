@@ -1580,6 +1580,40 @@ test('Sheet merge and Undo verify the changed cells without pinning independent 
   assert.equal(sheet.values[2][column + 2], 'Keep this note');
 });
 
+test('Sheet merge Undo cannot replay after rows move mid-write, even after restoring the Sheet and restarting', async t => {
+  let undoing = false;
+  const move = (values: unknown[][]) => {
+    [values[1], values[3]] = [values[3], values[1]];
+    [values[2], values[4]] = [values[4], values[2]];
+  };
+  const sheet = fakeMergeSheet(t, { beforeWrite: values => {
+    if (undoing) move(values);
+  } });
+  const [, a, b] = rows();
+  sheet.values.push(['contact-c', 'Cora Fixture', ...a.slice(2)], ['contact-d', 'Drew Fixture', ...b.slice(2)]);
+  const first = await mergeFixture(t, sheet);
+  assert.equal(JSON.parse((await first.commit((await first.review()).reviewed)).body).state, 'saved');
+  const [save] = await first.saves();
+  const mergedParticipants = structuredClone(sheet.values.slice(1, 3));
+  undoing = true;
+  const undo = JSON.parse((await first.post('/v1/saves/undo', { id: save.id })).body);
+  assert.equal(undo.state, 'conflict');
+  assert.match(undo.message, /may have been overwritten.*receipt/);
+  assert.ok(sheet.receipts.some(entry => entry.kind === 'helper-cell-readback' && entry.moved === true));
+  const [failed] = await first.saves();
+  assert.deepEqual([failed.id, failed.state, failed.undoable], [save.id, 'undo-failed', false]);
+
+  await sheet.helper.close();
+  move(sheet.values);
+  assert.deepEqual(sheet.values.slice(1, 3), mergedParticipants);
+  const restarted = await mergeFixture(t, sheet, sheet.start());
+  const [persisted] = await restarted.saves();
+  assert.deepEqual([persisted.id, persisted.state, persisted.undoable, persisted.message],
+    [save.id, 'undo-failed', false, undo.message]);
+  assert.equal(JSON.parse((await restarted.post('/v1/saves/undo', { id: save.id })).body).state, 'conflict');
+  assert.equal(sheet.writes.length, 2);
+});
+
 test('Sheet merge recovers Undo after an unavailable read-back and helper restart without replaying either write', async t => {
   const sheet = fakeMergeSheet(t, { afterWrite: () => sheet.setUnreachable(true) });
   const original = structuredClone(sheet.values.slice(1));
