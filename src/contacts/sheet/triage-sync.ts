@@ -923,7 +923,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', household: plan.household };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', household: null };
     const sheetIds = { selected: sheetId, households: plan.addSheet?.sheetId ?? table?.sheetId };
-    const { applied, declined, selected, table: after } = await writeAndRead(plan.cells, sheetIds, plan.addSheet, cell => cell.written);
+    const { applied, moved, declined, selected, table: after } = await writeAndRead(plan.cells, sheetIds, plan.addSheet,
+      cell => cell.written, undefined, false, read => undoMoved(plan.cells, cell => cell.written, read));
+    if (moved) return { state: 'conflict', message: 'Sheet rows or columns moved during the save. Check the Sheet before retrying.' };
     const saved = readHouseholds(after ?? { sheetId: null, values: [] }, selected).get(plan.householdId);
     if (!applied || !saved || !sameHousehold(saved, plan.desired))
       return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',

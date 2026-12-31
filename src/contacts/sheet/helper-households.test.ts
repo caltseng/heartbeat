@@ -356,6 +356,7 @@ test('stale household drafts and unreviewed moves do not write, even on repeated
   const changed = await save(draft);
   assert.equal(changed.notWritten, true);
   assert.deepEqual(changed.household, { id: 'hh-one', name: 'Fixture One', notes: 'A note changed in the Sheet', members: ['contact-a'] });
+  assert.deepEqual(changed.moves, [{ contactId: 'contact-c', householdId: 'hh-two', householdName: 'Fixture Two' }]);
   assert.deepEqual(await save(draft), changed);
   const { id, ...before } = changed.household;
   const reapplied = { ...draft, householdId: id, before };
@@ -371,21 +372,47 @@ test('stale household drafts and unreviewed moves do not write, even on repeated
   assert.equal(movedAgain.notWritten, true);
   assert.deepEqual(movedAgain.moves, [{ contactId: 'contact-c', householdId: 'hh-three', householdName: 'Fixture Three' }]);
   values[3][7] = '';
+  households[1][2] = 'Another Sheet note';
   const unassigned = await save({ ...reapplied, reviewedMoves: movedAgain.moves });
   assert.equal(unassigned.notWritten, true);
+  assert.equal(unassigned.household.notes, 'Another Sheet note');
   assert.deepEqual(unassigned.unassigned, ['contact-c']);
   assert.deepEqual(unassigned.moves, []);
   values[3][7] = 'hh-three';
   assert.equal(sheet.writes.length, 0);
   [values[1], values[3]] = [values[3], values[1]];
   [households[1], households[3]] = [households[3], households[1]];
-  const saved = await save({ ...reapplied, reviewedMoves: movedAgain.moves });
+  const { id: _id, ...latestBefore } = unassigned.household;
+  const saved = await save({ ...reapplied, before: latestBefore, reviewedMoves: movedAgain.moves });
   assert.equal(saved.state, 'saved');
   assert.match(saved.message, /read back/);
   const readback = (await api(port, 'GET', '/v1/households?contact=contact-c')).body.households;
   assert.deepEqual(readback, [{ id: 'hh-one', name: draft.name, notes: draft.notes, members: draft.members }]);
   assert.deepEqual(households[1], ['hh-three', 'Fixture Three', '']);
   assert.equal(sheet.writes.length, 1);
+});
+
+test('a household write to a moved contact row is not confirmed or offered for Undo', async t => {
+  const values = contacts();
+  const sheet = fakeSheet({ initialContacts: values, beforeWrite: async () => {
+    values[2][7] = '';
+    values[3][7] = 'hh-two';
+    [values[2], values[3]] = [values[3], values[2]];
+  } });
+  sheet.tabs.get(HOUSEHOLDS_TAB).values.push(['hh-two', 'Fixture Two']);
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const result = (await api(port, 'POST', '/v1/households', { kind: 'household-edit',
+    householdId: 'hh-one', name: 'Fixture One', notes: '', members: ['contact-a'],
+    before: { name: 'Fixture One', notes: '', members: ['contact-a', 'contact-b'] } })).body;
+  assert.equal(sheet.writes.length, 1);
+  assert.equal(values[2][0], 'contact-c');
+  assert.equal(values[2][7] ?? '', '', 'the batch cleared the old coordinate even though the target now looks correct');
+  assert.equal(result.state, 'conflict');
+  assert.match(result.message, /rows or columns moved/);
+  assert.equal(result.notWritten, undefined);
+  assert.equal(Object.hasOwn(result, 'household'), false, 'an uncertain write must not offer Apply draft');
+  assert.deepEqual((await api(port, 'GET', '/v1/saves')).body.saves, []);
 });
 
 test('a household save adds the households tab when the Sheet has none', async t => {

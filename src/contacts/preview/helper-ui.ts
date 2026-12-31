@@ -270,7 +270,7 @@ householdApply.onclick=()=>{if(householdForm.reportValidity())void saveHousehold
 async function saveHouseholdDraft(applying){
  const formId=householdFormId;
  if(savingHousehold||!formId)return;
- if(applying?householdApply.hidden:householdConflict)return;
+ if(applying?householdApply.hidden:householdSave.hidden||householdConflict)return;
  const baseline=applying?householdConflict.household:shownHousehold;
  const person=householdFor;
  let confirmed=false,notWritten=false;
@@ -308,6 +308,9 @@ async function saveHouseholdDraft(applying){
    householdApply.hidden=!result.household&&body.householdId!==null;
    householdStatus.textContent='';
    householdReview.querySelector('h4').focus();
+  }else if(result.state==='conflict'&&!notWritten){
+   householdApply.hidden=householdSave.hidden=true;
+   householdCancel.disabled=false;householdCancel.focus();
   }
   if(confirmed){
    shownHousehold=result.household?.members.includes(person)?result.household:null;

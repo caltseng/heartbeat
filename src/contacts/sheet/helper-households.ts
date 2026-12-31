@@ -153,9 +153,7 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   const membership = membershipReader(header, households);
   const current = edit.householdId === null ? null : households.get(edit.householdId) ?? null;
   if (edit.householdId !== null && !current) return { kind: 'conflict', message: 'This household is no longer in the Sheet.', current: null };
-  if (current && edit.before && !sameHousehold(current, edit.before)) {
-    return { kind: 'conflict', message: 'The Sheet changed since you opened this household.', current: plainHousehold(current) };
-  }
+  const stale = current && edit.before && !sameHousehold(current, edit.before);
   const aliases = householdAliases(contacts), inherited = new Map<string, Set<string>>();
   const rows = new Map<string, number>();
   contacts.forEach((cells, index) => {
@@ -190,7 +188,6 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   }
   requireValue(!readable || ![...households.values()].some(household => household.id !== householdId && household.name === edit.name),
     'Use a distinct household name on the readable Sheet.', 'invalid_household');
-  if (current && sameHousehold(current, desired)) return { kind: 'unchanged', household: desired };
   const moves: HouseholdMove[] = [];
   for (const contactId of edit.members) {
     if (current?.members.includes(contactId)) continue;
@@ -202,13 +199,15 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
     if (source) moves.push({ contactId, householdId: source.id, householdName: source.name });
   }
   const reviewedMoves = edit.reviewedMoves ?? [];
-  if (moves.length !== reviewedMoves.length || moves.some(move => !reviewedMoves.some(reviewed => reviewed.contactId === move.contactId &&
+  if (stale || moves.length !== reviewedMoves.length || moves.some(move => !reviewedMoves.some(reviewed => reviewed.contactId === move.contactId &&
     reviewed.householdId === move.householdId && reviewed.householdName === move.householdName))) {
     const unassigned = reviewedMoves.map(reviewed => reviewed.contactId)
       .filter(id => !current?.members.includes(id) && !moves.some(move => move.contactId === id));
-    return { kind: 'conflict', message: reviewedMoves.length ? 'A household assignment changed. Review the current assignments.'
+    return { kind: 'conflict', message: stale ? 'The Sheet changed since you opened this household.'
+      : reviewedMoves.length ? 'A household assignment changed. Review the current assignments.'
       : 'Review the people who would move from another household.', current: current && plainHousehold(current), moves, unassigned };
   }
+  if (current && sameHousehold(current, desired)) return { kind: 'unchanged', household: desired };
   const cells: SavedCell[] = [];
   const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string | null, headerName: string,
     key: SavedCell['key']) => cells.push({ tab, row, column, header: headerName, prior: prior ?? '', written: value, key });

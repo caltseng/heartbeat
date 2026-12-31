@@ -354,8 +354,8 @@ Household (review), creating the tab as needed. Both create routes send
 `creationId`, `openingContact` and `edit`. Identical retries confirm without
 rewriting; checking never resends. Changed drafts or an already-housed opening
 contact trigger review. Conflicts keep the draft separate, show current Sheet
-details and proposed moves, and require **Apply draft**. Further changes
-require fresh review.
+details and assignment changes before **Apply draft**. Moved rows or columns
+prevent save confirmation and Undo.
 Adding `christian_status` needs browser approval for grid and batch.
 Preflight shares a tag table across checks and splits; batches and readback
 reread it. Writes log prior values in
