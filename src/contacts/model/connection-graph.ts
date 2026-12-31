@@ -17,7 +17,7 @@ import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, cont
 import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
 import { instagramHandle, instagramHandleMatch, instagramPairNames } from '../core/instagram-handles.ts';
 import { localDate } from '../core/period.ts';
-import { gmailAddressNames } from '../sources/gmail-metadata.ts';
+import { gmailAddressNames, hasConfirmedGmailAccount } from '../sources/gmail-metadata.ts';
 import { maxDay, whatsappChatDate, whatsappMemberDate } from '../sources/whatsapp-metadata.ts';
 import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -91,8 +91,9 @@ type ConnectionProjectionOptions = ConnectionOptions & {
 
 function createConnectionContext(options: ConnectionProjectionOptions, checkRetainedOwnerAccounts: boolean) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
-    gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null, separateRosterSlots, sheetAliases,
+    gmail: gmailEvidence = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null, separateRosterSlots, sheetAliases,
     participantIdentities = null, collectLinkEvidence = false, mailboxReviewRefs = new Set<string>() } = options;
+  const gmail = gmailEvidence && hasConfirmedGmailAccount(gmailEvidence) ? gmailEvidence : null;
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
   const dayOf = (value: string | null | undefined): string | null => {

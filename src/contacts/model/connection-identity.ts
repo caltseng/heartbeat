@@ -1,7 +1,7 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
-import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
+import { hasConfirmedGmailAccount, type GmailRow, type GmailSource } from '../sources/gmail-metadata.ts';
 import type { ChartMember, ConnectionOptions, GroupThreadMetadata, MuseSource, PersonMember, Platform, TextObservations } from './connection-types.ts';
 import type { GraphChat } from './connection-types.ts';
 
@@ -389,12 +389,11 @@ function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, s
 
 // Eligibility follows the mailbox, but the identity and review keys retain the raw address the owner wrote to.
 function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [], keyOf = gmailMailbox) {
-  const accountConfirmed = gmail.accountEvidence === 'owner-confirmed' ||
-    (gmail.accountEvidence === undefined && gmail.nativeProvenance === undefined && gmail.account !== null);
-  const eligible = accountConfirmed && gmail.account !== null ?
+  const accountConfirmed = hasConfirmedGmailAccount(gmail);
+  const eligible = accountConfirmed ?
     gmail.observations.filter(row => row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
   const sent = eligible.filter(row => row.direction === 'sent');
-  const owner = new Set([...(gmail.account === null ? [] : [gmail.account]), ...ownerAddresses,
+  const owner = new Set([...(accountConfirmed && gmail.account !== null ? [gmail.account] : []), ...ownerAddresses,
     ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
   const participants = gmailParticipants(owner, keyOf);
   const { isOwner, roster } = participants;

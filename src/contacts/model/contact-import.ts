@@ -16,7 +16,7 @@ import { projectGooglePeople } from './preview-identities.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
 import { mergeGooglePortraitFill, readClosePortraitAssets } from '../sources/close-portrait-assets.ts';
-import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPreviousGmailCoverage, requireGmailKept, requireNoGmailLoss,
+import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, previousGmailFloors, requireGmailKept,
   type GmailRemoval } from '../sources/gmail-snapshots.ts';
 import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetContactsBy, sheetMemberBindings, sheetModelContacts,
   validateSheetReviewBinding } from './preview-sheet.ts';
@@ -54,7 +54,7 @@ interface ContactImportOptions {
   gmailFile?: string | string[];
   // A previous build's contact-import.json whose Gmail coverage the merge must not fall below.
   gmailPreviousFile?: string;
-  gmailAdditionalBaselineFiles?: string[];
+  gmailPublishedFiles?: readonly string[];
   // Owner-given Gmail coverage losses to accept; never inferred.
   gmailRemovals?: GmailRemoval[];
   peopleLinksFile?: string;
@@ -252,7 +252,7 @@ function readContactImport(options: ContactImportOptions) {
     nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile,
-    criticalFieldExclusions = [], gmailPreviousFile, gmailAdditionalBaselineFiles = [], gmailRemovals = [] } = options;
+    criticalFieldExclusions = [], gmailPreviousFile, gmailPublishedFiles = [], gmailRemovals = [] } = options;
   if (timeZone !== undefined) requireValue(isTimeZone(timeZone), 'Choose a valid IANA time zone.');
   const folder = manualOutputLocation(path.resolve(output), 'private');
   requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty preview output directory.', 'existing_output');
@@ -299,14 +299,14 @@ function readContactImport(options: ContactImportOptions) {
   const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
   const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
   const gmailFiles = gmailFile === undefined ? [] : typeof gmailFile === 'string' ? [gmailFile] : gmailFile;
-  const previousGmail = gmailPreviousFile === undefined ? null : readPreviousGmailCoverage(path.resolve(gmailPreviousFile));
   const gmailRead = gmailFiles.length ? readGmailSnapshots(gmailFiles, 'private') : null;
+  const { previous: previousGmail, published: publishedGmail } =
+    previousGmailFloors(gmailPreviousFile, gmailPublishedFiles, gmailRead?.originals);
   const gmail = gmailRead?.gmail ?? null;
-  if (!gmailRead) requireGmailKept(previousGmail, gmailRemovals);
+  if (!gmailRead) requireGmailKept(previousGmail, gmailRemovals, publishedGmail);
   const gmailComparison = gmailRead ? gmailCoverageComparison(gmailRead.gmail, gmailRead.files.length === 1 ? ['gmail.original.json'] :
-    gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`), previousGmail, gmailRemovals) : null;
-  requireNoGmailLoss(gmailComparison?.merged ?? null,
-    gmailAdditionalBaselineFiles.map(file => readPreviousGmailCoverage(path.resolve(file))), gmailRemovals);
+    gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`), previousGmail, gmailRemovals,
+    { sources: gmailRead.originals, published: publishedGmail }) : null;
   const gmailNames = gmailNamesFile === undefined ? null : readGmailNames(path.resolve(gmailNamesFile), 'private');
   let peopleLinks = options.peopleLinksValue ?? (peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private'));
   const originalPeopleLinks = peopleLinks;
