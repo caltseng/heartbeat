@@ -14,6 +14,7 @@ test('the import guide mirrors the source cards in order', () => {
   const [cards] = read('docs/import-data.md').replace(/\r\n/g, '\n').split('\n\n<!-- End of dashboard source cards -->');
   assert.equal(cards.trimEnd(),
     ['# Import data', IMPORT_INTRO,
+      'See the [standing approval limits](privacy.md#standing-owner-approval-for-routine-bounded-runs).',
       'Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).',
       ...sections].join('\n\n'));
 });

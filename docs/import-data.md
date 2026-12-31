@@ -1,6 +1,8 @@
 # Import data
 
-Keep original exports in a private import folder outside Git. Approve only new accounts, sources or date ranges; routine imports have standing approval. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
+View saved data offline. Routine imports must stay within standing approval limits. Get fresh approval for new access, pairing, scope changes or exceeding limits. Keep original exports private and outside Git; they may contain messages even without media. Build each preview in an existing empty private folder.
+
+See the [standing approval limits](privacy.md#standing-owner-approval-for-routine-bounded-runs).
 
 Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).
 
@@ -11,7 +13,7 @@ Contact names, emails, phones and households; no message dates or photos.
 1. In Google Sheets, open the approved workbook and confirm the People tab and rows to read.
 2. Save the approved refresh request in your private import folder.
 3. Refresh with `npm run contacts:refresh -- --request "<approved-refresh.json>" --output "<fresh-private-dir>"`.
-4. To save tags, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link. Its pages save your changes; other copies are read-only.
+4. To save tags, use your connected Sheet helper. Only the owner can authorize writes. If starting it manually, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link.
 
 ## Gmail
 
@@ -101,18 +103,16 @@ message text even without media.
 
 ## Google Messages via Muse
 
-Use this phone-only option without browser pairing. Muse reads conversations to
-answer; this is not a metadata-only read. Approve each phone/account, date range,
-fields, budget, processor access and private destination before starting
-([privacy rules](privacy.md#bounded-processor-access-exception)).
+Muse reads conversations on your phone without browser pairing. Before starting,
+approve each phone/account, date range, fields, budget, processor access and
+private destination ([privacy rules](privacy.md#bounded-processor-access-exception)).
 
 1. Replace `<start date>`; replace `<name>` with one approved older conversation
    or remove that sentence. Copy the query below into Muse on your phone.
 2. Stop if the reply contains anything beyond approved metadata. Save each
    phone's JSON unchanged in a fresh private folder outside Git; don't paste it
    into agent chat. Different phones may return different chats and dates.
-3. Repeat `--muse "<texts.json>"` once per phone in your `contacts:csv` command.
-   The [standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs) covers importing it.
+3. Within the standing approval limits, pass `--muse "<texts.json>"` to `contacts:csv` per phone.
    Keep existing `--observations` and decision inputs. Gaps mean unknown activity.
 
 ```text
@@ -121,7 +121,7 @@ Look through my Google Messages conversations, newest first, from <start date> t
 Reply with JSON only, no other text, in exactly this shape:
 {"schemaVersion":1,"dataClass":"private","kind":"muse-reported-chat-recency","source":"text-messages","retrievedAt":"<now, like 2026-12-21T10:31:00-08:00>","requestedPeriod":"<start date> to now","coverage":"partial","request":"Owner-run Muse phone query","gaps":["<anything you couldn't read or skipped; always at least one entry>"],"records":[{"chatType":"direct or group","reportedChatId":"<the conversation's stable ID, or null>","groupName":"<the group's name, or null; always null for direct chats>","participants":[{"name":"<contact name or null>","id":"<phone number in international form like +15551234567, or null>"}],"reportedLatestSentAt":"<time of the newest message in that chat in either direction, like 2026-12-21T10:31:00-08:00, or null>","nativeEvidenceVerified":false}]}
 
-Rules: write every time exactly like 2026-12-21T10:31:00-08:00, with seconds and a colon in the offset. Write every phone number exactly like +15551234567: a plus sign and digits only, no spaces, dashes or brackets; use null if you can't. Leave me out of participants. List every member of each group. Use null for anything you can't see; don't guess. Never include message text, previews, links, photos or attachments.
+Rules: format times like 2026-12-21T10:31:00-08:00 (seconds, colon in offset) and phones like +15551234567 (plus and digits only). Use null for unknowns; don't guess. Exclude me from participants. List every available member of supported groups; note missing roster information in gaps. Omit only groups known to exceed 100 other members and report the limit in gaps; never truncate or split rosters. Keep other supported chats and partial coverage. No message text, previews, links, photos or attachments.
 ```
 
 ## Daily Muse exports
