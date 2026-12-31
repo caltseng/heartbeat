@@ -337,8 +337,12 @@ function requireGmailKept(previous: GmailCoverageSummary | null, removals: reado
 function requirePublishedGmailKept(candidate: string | undefined, floors: readonly string[],
   removals: readonly GmailRemoval[] = []) {
   if (!floors.length) return;
-  requireNoGmailLoss(candidate === undefined ? NO_GMAIL : readPreviousGmailCoverage(candidate),
-    floors.map(file => readPreviousGmailCoverage(file)), removals);
+  requireGmailCoverageFloors(candidate === undefined ? null : readPreviousGmailCoverage(candidate), floors, removals);
+}
+
+function requireGmailCoverageFloors(current: GmailCoverageSummary | null, floors: readonly string[],
+  removals: readonly GmailRemoval[] = []) {
+  requireNoGmailLoss(current, floors.map(file => readPreviousGmailCoverage(file)), removals);
 }
 
 const gmailCoverageFile = (merged: GmailCoverageSummary) => ({ schemaVersion: 2, kind: GMAIL_COVERAGE_KIND, merged });
@@ -359,5 +363,6 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
 }
 
 export { gmailSnapshotFiles, gmailCoverageSummary, mergeGmailSources, previousGmailFloors, parseGmailRemoval,
-  gmailCoverageComparison, requireGmailKept, requirePublishedGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
+  gmailCoverageComparison, requireGmailKept, requireGmailCoverageFloors, requirePublishedGmailKept,
+  gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
 export type { GmailRemoval };

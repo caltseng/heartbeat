@@ -36,8 +36,11 @@ requires the saved-input config through the switch, too.
    Sheet copies, the private output directories and a common clock. It pins
    saved inputs, including `--review-edits`, the published coverage baselines,
    any saved `--previous-coverage` floor,
-   the Gmail coverage floor and the daily Muse exports in a configured synced
-   folder. If a legacy review pins old Sheet bytes,
+   every published Gmail coverage floor, any saved `--gmail-previous` floor,
+   and the daily Muse exports in a configured synced folder. Both builds must
+   meet every published Gmail floor, subject to explicit `--gmail-remove`
+   choices. Stop if a checkout cannot report comparable Gmail coverage.
+   If a legacy review pins old Sheet bytes,
    keep a separate immutable copy of the exact `--reviewed-sheet` input; do
    not point it at the shared snapshot that cutover replaces. The pair never
    runs protected collection. For saved native metadata, list the requests
