@@ -75,12 +75,17 @@ test('photo input rejects credentials, non-provider URLs, groups and unrequested
 });
 
 test('auth, rate limits, invalid images and redirects become explicit partial receipts', async t => {
-  for (const response of [
-    () => new Response(null, { status: 403 }),
-    () => new Response(null, { status: 429 }),
-    () => new Response('<html>fixture</html>', { headers: { 'content-type': 'image/png' } }),
-    () => new Response(null, { status: 302, headers: { location: 'https://evil.example.invalid/image.png' } }),
-    () => new Response(null, { headers: { 'content-type': 'image/png', 'content-length': '6000000' } })
+  for (const { response, statuses, calls: expectedCalls, httpStatus } of [
+    { response: () => new Response(null, { status: 403 }),
+      statuses: ['requires_setup', 'requires_setup'], calls: 2, httpStatus: 403 },
+    { response: () => new Response(null, { status: 429 }),
+      statuses: ['failed', 'rate_limited'], calls: 1, httpStatus: 429 },
+    { response: () => new Response('<html>fixture</html>', { headers: { 'content-type': 'image/png' } }),
+      statuses: ['failed', 'failed'], calls: 2 },
+    { response: () => new Response(null, { status: 302, headers: { location: 'https://evil.example.invalid/image.png' } }),
+      statuses: ['failed', 'failed'], calls: 2 },
+    { response: () => new Response(null, { headers: { 'content-type': 'image/png', 'content-length': '6000000' } }),
+      statuses: ['failed', 'failed'], calls: 2 }
   ]) {
     const f = fixture(t);
     f.request.profiles[1].photoUrl = 'https://scontent.fbcdn.net/second.png';
@@ -89,8 +94,9 @@ test('auth, rate limits, invalid images and redirects become explicit partial re
     const result = await saveProfilePhotos(f.input, f.output, async () => { calls++; return response(); });
     assert.equal(result.saved, 0); assert.equal(result.exitCode, 2);
     const manifest = JSON.parse(fs.readFileSync(path.join(f.output, 'photos', 'profile-photos.json'), 'utf8'));
-    assert.ok(manifest.profiles.every(p => p.status !== 'saved'));
-    if (manifest.profiles[0].httpStatus === 429) { assert.equal(calls, 1); assert.equal(manifest.profiles[1].status, 'rate_limited'); }
+    assert.equal(calls, expectedCalls);
+    assert.deepEqual(manifest.profiles.map(p => p.status), statuses);
+    assert.equal(manifest.profiles[0].httpStatus, httpStatus);
   }
 });
 
