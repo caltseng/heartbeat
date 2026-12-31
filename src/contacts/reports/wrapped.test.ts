@@ -258,6 +258,35 @@ test('Wrapped retains eligible attribution over an unknown Gmail copy in either 
   assert.deepEqual([supplemented.timestamp, supplemented.to], [row.timestamp, [peer]]);
 });
 
+test('Gmail ingestion and Wrapped read back one observation from equivalent copies in every input order', () => {
+  const owner = 'owner@example.invalid', peer = 'ada@example.invalid', asOf = '2026-06-01T00:00:00Z';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${peer}\n`), 'synthetic', asOf);
+  const row: GmailRow = { providerMessageId: 'message-1', providerThreadId: 'thread-1', direction: 'sent',
+    from: owner, to: [peer], cc: [], timestamp: '2026-03-02T12:00:00Z' };
+  const copy = (inputDigest: string, retrievedAt: string, observation: GmailRow, accountEvidence?: GmailSource['accountEvidence']): GmailSource =>
+    ({ account: owner, ...(accountEvidence && { accountEvidence }), inputDigest, retrievedAt,
+      coverage: { start: '2026-01-01T00:00:00Z', end: retrievedAt, completeness: 'partial', basis: 'Synthetic fixture' },
+      observations: [observation] });
+  // Two confirmed copies each know half the facts; an unconfirmed copy disagrees on the date and adds a recipient.
+  const copies = [copy('recipients', '2026-04-01T00:00:00Z', { ...row, timestamp: null }),
+    copy('date', '2026-05-01T00:00:00Z', { ...row, to: [] }),
+    copy('unconfirmed', asOf, { ...row, timestamp: '2026-01-09T12:00:00Z', cc: ['bee@example.invalid'] }, 'provider-reported')];
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  const builds = orders.map(order => {
+    const gmail = mergeGmailSources(order.map(index => copies[index]));
+    const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, timeZone: 'UTC', buildAt: asOf });
+    const report = wrappedReport({ snapshot, gmail, observations: null, muse: [], sources: [] }, graph, { asOf, timeZone: 'UTC' });
+    return { observations: gmail.observations, coverage: gmail.coverage, inputDigest: gmail.inputDigest,
+      wrapped: report.coverage.gmail, months: report.window.observedMonths,
+      cards: card(report, 'gmail-direct').items.map(item => [item.label, item.count]) };
+  });
+  for (const [index, build] of builds.entries()) assert.deepEqual(build, builds[0], `order ${orders[index].join('')}`);
+  assert.deepEqual(builds[0].observations.map(({ providerMessageId, timestamp, to, cc }) => ({ providerMessageId, timestamp, to, cc })),
+    [{ providerMessageId: 'message-1', timestamp: row.timestamp, to: [peer], cc: [] }], 'complementary facts join; unconfirmed facts add nothing');
+  assert.deepEqual([builds[0].months, builds[0].cards], [['2026-03'], [['Ada Fixture', 1]]]);
+  assert.equal(builds[0].wrapped.direct, 1);
+});
+
 test('Wrapped counts alias replies but not mail with an additional known blind recipient', () => {
   const address = 'ada.fixture+test@googlemail.com', owner = 'owner@example.invalid', asOf = '2026-06-01T00:00:00Z';
   const otherAddress = 'ada.fixture@gmail.com';

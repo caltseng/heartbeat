@@ -76,6 +76,42 @@ test('architecture indexes every package script exactly once', () => {
   assert.deepEqual(listed, scripts);
 });
 
+// Module map rules (docs/architecture.md#module-map): shared evidence rules such as `core/gmail-evidence.ts` have one
+// owner because `core/` never imports source adapters, models, Sheet code or views; `reports/` imports only types from `sources/`.
+const CORE_EXCLUDES = new Set(['sources', 'model', 'sheet', 'preview', 'reports']);
+function moduleBoundaryViolations(files: Map<string, string>): string[] {
+  const violations: string[] = [];
+  for (const [file, text] of files) {
+    if (file.endsWith('.test.ts')) continue;
+    const [folder] = file.split('/');
+    for (const match of text.matchAll(/^(?:import|export)\s+(type\s+)?(?:[^;'"]*?\sfrom\s+)?'(\.\.\/([^/']+)\/[^']+)'/gm)) {
+      const [, typeOnly, target, sibling] = match;
+      if (folder === 'core' && CORE_EXCLUDES.has(sibling) || folder === 'reports' && sibling === 'sources' && !typeOnly) {
+        violations.push(`${file} imports ${target}`);
+      }
+    }
+  }
+  return violations;
+}
+
+test('module map import rules keep shared evidence rules out of source adapters and views', () => {
+  assert.deepEqual(moduleBoundaryViolations(new Map([
+    ['reports/wrapped.ts', "import type { GmailSource } from '../sources/gmail-metadata.ts';\n" +
+      "import { eligibleGmailRows, gmailMessageKey } from '../core/gmail-evidence.ts';\n"],
+    ['core/gmail-evidence.ts', "import { hash } from './lib.ts';\n"],
+    ['reports/wrapped.test.ts', "import { mergeGmailSources } from '../sources/gmail-snapshots.ts';\n"]])), []);
+  assert.deepEqual(moduleBoundaryViolations(new Map([
+    ['reports/wrapped.ts', "import { gmailMessageKey } from '../sources/gmail-snapshots.ts';\n"],
+    ['core/gmail-evidence.ts', "import {\n  type GmailRow, hasConfirmedGmailAccount } from '../sources/gmail-metadata.ts';\n"]])),
+  ['reports/wrapped.ts imports ../sources/gmail-snapshots.ts', 'core/gmail-evidence.ts imports ../sources/gmail-metadata.ts']);
+
+  const source = path.join(root, 'src', 'contacts');
+  const files = new Map(fs.readdirSync(source, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.ts'))
+    .map(file => [file.split(path.sep).join('/'), fs.readFileSync(path.join(source, file), 'utf8')]));
+  assert.ok(files.has('core/gmail-evidence.ts') && files.has('reports/wrapped.ts'));
+  assert.deepEqual(moduleBoundaryViolations(files), []);
+});
+
 function markdownFiles(directory: string): string[] {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const file = path.join(directory, entry.name);

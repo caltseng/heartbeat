@@ -25,7 +25,9 @@ by exact address or reviewed links. [Build gates](spec/README.md#build-gates),
 
 ## Module map
 
-In `src/contacts/`, `core/` imports no siblings.
+In `src/contacts/`, `core/` never imports sources, model, Sheet or views, so shared
+evidence rules (`core/gmail-evidence.ts`) have one owner; reports import only types
+from sources. `scripts/docs.test.ts` checks both.
 
 | Folder | Holds |
 | --- | --- |

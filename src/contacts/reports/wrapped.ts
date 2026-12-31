@@ -4,13 +4,13 @@ import { localDate } from '../core/period.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { eligibleGmailRows, gmailDirectLookup, gmailMailboxKey } from '../model/connection-identity.ts';
+import { gmailDirectLookup, gmailMailboxKey } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { LineageCounter, messageLineage } from '../links/messages-observations.ts';
 import type { Observation, Observations } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
-import { gmailMessageKey } from '../sources/gmail-snapshots.ts';
+import { eligibleGmailRows, gmailMessageKey } from '../core/gmail-evidence.ts';
 
 // Heartbeat Wrapped: a read-only look back over one requested window of saved connection metadata. It audits coverage first,
 // then reports only deterministic counts traceable to saved records. It never reads a source, writes a source, mutates

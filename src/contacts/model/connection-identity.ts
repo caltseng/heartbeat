@@ -1,7 +1,8 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
-import { hasConfirmedGmailAccount, type GmailRow, type GmailSource } from '../sources/gmail-metadata.ts';
+import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
+import { eligibleGmailRows, hasConfirmedGmailAccount } from '../core/gmail-evidence.ts';
 import type { ChartMember, ConnectionOptions, GroupThreadMetadata, MuseSource, PersonMember, Platform, TextObservations } from './connection-types.ts';
 import type { GraphChat } from './connection-types.ts';
 
@@ -387,12 +388,6 @@ function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, s
   };
 }
 
-function eligibleGmailRows(gmail: GmailSource) {
-  return hasConfirmedGmailAccount(gmail) ? gmail.observations.filter(
-    (row): row is GmailRow & { timestamp: string; from: string } =>
-      row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
-}
-
 // Eligibility follows the mailbox, but the identity and review keys retain the raw address the owner wrote to.
 function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [], keyOf = gmailMailbox) {
   const eligible = eligibleGmailRows(gmail);
@@ -427,4 +422,4 @@ export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddre
   reviewAccountKey,
   messagesPersonName, messagesRosterKey, hasOwnerPhone, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople, gmailDirectLookup,
-  gmailParticipants, gmailMailboxKey, gmailMailboxConflicts, eligibleGmailRows };
+  gmailParticipants, gmailMailboxKey, gmailMailboxConflicts };
