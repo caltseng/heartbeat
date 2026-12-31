@@ -12,11 +12,8 @@ import { openEditStore } from './edit-store.ts';
 import { createHelperSession, mintPairingCode } from './helper-auth.ts';
 import { fakeSheet, ID, NOW, SECRETS, STATUS, TAB } from './triage-sync-fixture.ts';
 
-test('paired Sources shows pauses, resumes saving and offers to add a missing Christian column', {
-  skip: process.env.HEARTBEAT_RUN_QUARANTINED !== '1' &&
-    'quarantined: Phalanx item a520eac4576347ec9ce931774ba1ee21--quarantine-and-fix-flaky-test-paired-sou'
-}, async t => {
-  assert.ok(findBrowser(), 'Chromium is required for quarantine evidence');
+test('paired Sources shows pauses, resumes saving and offers to add a missing Christian column', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = fs.realpathSync.native(tempFolder(t, 'heartbeat-triage-sources-synthetic-'));
   for (const page of TRIAGE_SYNC_PAGES) fs.writeFileSync(path.join(folder, page), `<!doctype html><title>${page}</title>`);
   const triageFile = path.join(folder, 'triage.html');
