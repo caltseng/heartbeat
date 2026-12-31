@@ -237,19 +237,17 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 
 ## People across chats and sources
 
-[Every build](contacts-identity-review.md#separate-offline-preview-candidate-review)
-compares label-free names, obvious variants, Sheet Name details and normalized
-addresses across saved sources. Joined people use Sheet names without changing
-explicit chat titles. **Joined automatically** offers **Not the same**;
-**Merge rows** lists possible Sheet duplicates by Contact ID. A Sheet row's
-primary name, and its curated nicknames, outrank another row's Name details
-alias: when exactly one row has the name as its primary name, people join that
-row and the alias row is offered under **Merge rows**. A person already matched
-to the alias row by exact email or phone stays with it. An alias unique to one
-row with no primary-name row joins that row. Two rows with the same primary
-name keep people apart; so do rows sharing only an alias, unless the person
-matches one row by exact email or phone and the other row's saved email or
-phone conflicts with it.
+[Builds](contacts-identity-review.md#separate-offline-preview-candidate-review)
+compare label-free names, obvious variants, Sheet Name details and normalized
+addresses across saved sources. Joins use Sheet names without changing explicit
+chat titles. **Joined automatically** offers **Not the same**; **Merge rows**
+lists possible duplicates by Contact ID. A primary name and its curated
+nicknames outrank another row's Name details alias. A unique primary-name
+match joins that row and offers the alias row under **Merge rows**. An existing
+exact email or phone match stays put. A unique alias joins its row if no
+primary name matches. Shared primary names keep people apart. Shared aliases
+also keep people apart unless an exact email or phone matches one row and
+conflicts with the other's saved address.
 
 To link a social account, add the username as a `Name` entry in that contact's
 **Name details**, for example `{"Name":"@fixture.peer_19"}`. Use one handle per
@@ -297,8 +295,10 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 ```
 
 Rules and confirmations preserve exact links and shared groups. Conflicts,
-owner names, chaining and separations block links. **Unlink** queues removal;
-**Undo unlink** cancels before rebuilding.
+owner names, chaining and separations block links. Connections and Review links
+match valid captured owner phones across US national and `+1` formats. Invalid
+digits can block name matching without identifying the owner.
+**Unlink** queues removal; **Undo unlink** cancels before rebuilding.
 
 ## Businesses
 

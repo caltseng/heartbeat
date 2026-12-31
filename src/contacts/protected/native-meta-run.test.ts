@@ -467,7 +467,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const pinnedReview = stablePeopleReview(peopleLinks, pinnedModel, new Map(contacts.map(row => [row.sourceKey, row])));
   assert.deepEqual([pinnedReview.rejections.length, pinnedReview.attention], [1, []], 'and the rejection stays active');
   const slotReview = (model: typeof pinnedModel, reviewedMuse?: MuseRecency[]) => stablePeopleReview(peopleLinks, model,
-    new Map(contacts.map(row => [row.sourceKey, row])), undefined, reviewedMuse).attention.map(row => row.reason);
+    new Map(contacts.map(row => [row.sourceKey, row])), { reviewedMuse }).attention.map(row => row.reason);
   const idGroup = { ...group, participants: group.participants.map((member, index) =>
     index === unnamedSlot ? { ...member, id: 'https://www.facebook.com/id.backed' } : member) };
   const idModel = connectionModel({ muse: mergeNativeMeta([], [{ ...facebook, records: [idGroup] }]).graph, observations: null,
@@ -505,7 +505,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const newerModel = connectionModel({ muse: mergeNativeMeta([newerDaily], []).graph, observations: null, contacts, timeZone: 'UTC',
     collectLinkEvidence: true });
   const replaced = (reviewed?: MuseRecency[]) => stablePeopleReview({ ...captureLinks, rejections: [{ ...captureLinks.rejections[0],
-    accounts: [olderKey] }] } as PeopleLinks, newerModel, new Map(contacts.map(row => [row.sourceKey, row])), undefined, reviewed);
+    accounts: [olderKey] }] } as PeopleLinks, newerModel, new Map(contacts.map(row => [row.sourceKey, row])), { reviewedMuse: reviewed });
   assert.deepEqual(replaced().attention.map(row => row.reason), ['missing-person'], 'a replaced capture alone cannot vouch for the old key');
   const recovered = replaced([olderDaily]);
   assert.deepEqual([recovered.rejections.length, recovered.attention], [1, []],

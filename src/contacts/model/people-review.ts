@@ -1,4 +1,5 @@
-import { chatReviewNameKey, legacyChatReviewKey, memberGroupKey, memberRef, metaChatMember, reviewAccountKey } from './connection-identity.ts';
+import { chatReviewNameKey, hasOwnerPhone, legacyChatReviewKey, memberGroupKey, memberRef,
+  metaChatMember, participantKey, reviewAccountKey } from './connection-identity.ts';
 import type { ChartMember, ConfirmedPerson, ConnectionModel, MuseSource, PeopleLinks, ReviewPersonKey } from './connection-types.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
@@ -203,8 +204,26 @@ function coalesceRejections(rejections: NonNullable<PeopleLinks['rejections']>) 
   });
 }
 
+function retainedOwnerPhoneAccounts(reviewedMuse: readonly ReviewedMuse[], ownerPhones: ReadonlySet<string>) {
+  const accounts = new Set<string>();
+  if (!ownerPhones.size) return accounts;
+  for (const { source, records } of reviewedMuse) {
+    if (source !== 'messenger' && source !== 'instagram') continue;
+    for (const record of records) record.participants.forEach(({ id, name }, index) => {
+      if (!hasOwnerPhone(ownerPhones, name)) return;
+      const key = participantKey(source, id);
+      if (key) accounts.add(reviewAccountKey(metaChatMember(source, record, index), key));
+    });
+  }
+  return accounts;
+}
+
 function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
-  retainsAddress?: (key: string, address: string | null) => boolean, reviewedMuse?: readonly ReviewedMuse[]) {
+  { retainsAddress, reviewedMuse, retainedPhoneAccounts }: {
+    retainsAddress?: (key: string, address: string | null) => boolean;
+    reviewedMuse?: readonly ReviewedMuse[];
+    retainedPhoneAccounts?: ReadonlySet<string>;
+  } = {}) {
   const { byAccount } = reviewIndex(graph);
   const resolve = reviewAccountResolver(graph, reviewedMuse);
   const sourceGroups = groupsByAccount(byAccount);
@@ -245,7 +264,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
     const groups = person.together ?? [person.identity.accounts];
     const problems: ReviewAttention['reason'][] = [];
     const active = groups.flatMap(accounts => {
-      const reason = identityProblem(accounts);
+      const reason = accounts.some(account => retainedPhoneAccounts?.has(account)) ? 'conflict' : identityProblem(accounts);
       if (reason) { problems.push(reason); return []; }
       const members = accounts.map(account => {
         const current = byAccount.get(account).members;
@@ -308,5 +327,6 @@ function confirmationConflict(person: ConfirmedPerson): ReviewAttention {
   return { kind: 'Confirmation', label: person.displayName, reason: 'conflict' };
 }
 
-export { confirmationConflict, migrateReviewLinks, reviewAccountResolver, reviewPersonKey, reviewSourceGroups, stablePeopleReview, withReviewIdentity };
+export { confirmationConflict, migrateReviewLinks, retainedOwnerPhoneAccounts, reviewAccountResolver, reviewPersonKey, reviewSourceGroups,
+  stablePeopleReview, withReviewIdentity };
 export type { ReviewAttention };

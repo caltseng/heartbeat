@@ -23,10 +23,11 @@ import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetCon
 import { CollectionError, hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
-import { gmailPeople, memberRef, reviewContactAllowed } from './connection-identity.ts';
-import { mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
+import { gmailPeople, memberRef, messagesOwnerPhones, reviewContactAllowed } from './connection-identity.ts';
+import { mailboxKey, phoneResolver } from '../core/identity.ts';
 import { contactSnapshotGraph } from './connection-graph.ts';
-import { confirmationConflict, migrateReviewLinks, reviewSourceGroups, stablePeopleReview, type ReviewAttention } from './people-review.ts';
+import { confirmationConflict, migrateReviewLinks, retainedOwnerPhoneAccounts, reviewSourceGroups, stablePeopleReview,
+  type ReviewAttention } from './people-review.ts';
 import type { PeopleLinks } from './connection-types.ts';
 import { parseCriticalFieldExclusion, type CriticalFieldExclusion } from './field-coverage.ts';
 
@@ -346,9 +347,7 @@ function readContactImport(options: ContactImportOptions) {
     const { current, priorNames, currentNames, retainsMemberAddress, retainsRejection, receipt } = sheetReview;
     const ownerAddresses = selfLinks?.ownerAddresses ?? [];
     const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(mailboxKey));
-    const ownerPhones = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
-      .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
-        normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
+    const ownerPhones = messagesOwnerPhones(observations?.threads);
     const hidden = new Set(selfLinks?.hiddenNames);
     const people = peopleLinks.people.flatMap(person => {
       const anchors = person.members.filter(member => member.source === 'google-contacts');
@@ -540,7 +539,7 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
   const evidence = { ...baseline, muse: baseline.graphMuse, collectLinkEvidence: true };
   const before = contactSnapshotGraph({ ...evidence, peopleLinks: null });
   const after = contactSnapshotGraph(evidence);
-  const links = { ...supplied, people: baseline.peopleLinks.people };
+  const links = { ...supplied, people: [...baseline.peopleLinks.people, ...baseline.heldOwnerPhonePeople] };
   const legacyRejectionKeys = new Map<string, string[]>();
   const { packed, value } = packedPeopleReview(migrateReviewLinks(links, before, after, baseline.mailboxReviewRefs,
     { activeRejections: baseline.peopleLinks.rejections, legacyRejectionKeys }));
@@ -574,7 +573,11 @@ function loadReviewedContactImport(options: ContactImportOptions) {
   const { sheetReviewReceipt: receipt, peopleLinks, migratedPeopleLinks } = imported;
   const originalPeopleLinks = imported.originalPeopleLinks;
   const migratingPeople = imported.changedSheetReview || imported.translatedLegacy;
+  const retainedPhoneAccounts = peopleLinks && imported.reviewedMuse.length ?
+    retainedOwnerPhoneAccounts(imported.reviewedMuse, messagesOwnerPhones(imported.observations?.threads)) : undefined;
+  const pinnedPhoneAccounts = peopleLinks?.reviewEvidenceDigest ? retainedPhoneAccounts : undefined;
   const reviewAttention: ReviewAttention[] = [];
+  const heldOwnerPhonePeople: PeopleLinks['people'] = [];
   let savedPeople: PeopleLinks['people'] | undefined;
   let savedRejections: PeopleLinks['rejections'];
   const legacyRejectionKeys = new Map<string, string[]>();
@@ -587,7 +590,8 @@ function loadReviewedContactImport(options: ContactImportOptions) {
       friendshipTagCatalogueFile: undefined, friendshipTagProposalsFile: undefined });
     // The original persisted review may already predate Gmail mailbox equivalence.
     contactSnapshotGraph({ ...baseline, muse: baseline.graphMuse,
-      mailboxReviewRefs: new Set(baseline.peopleLinks?.mailboxReviewRefs) }, { onMailboxConflict: () => {} });
+      mailboxReviewRefs: new Set(baseline.peopleLinks?.mailboxReviewRefs) },
+      { retainedPhoneAccounts: pinnedPhoneAccounts, onMailboxConflict: () => {}, onOwnerPhoneConflict: () => {} });
   }
   const mailboxReviewRefs = new Set(peopleLinks?.mailboxReviewRefs ?? []);
   const withoutReview = peopleLinks && contactSnapshotGraph({ ...imported, muse: imported.graphMuse, peopleLinks: null,
@@ -597,8 +601,10 @@ function loadReviewedContactImport(options: ContactImportOptions) {
     if (peopleLinks.stableReview) {
       const retainsAddress = imported.retainsMemberAddress;
       const { people, rejections, attention, savedPeople: saved, savedRejections: rejected } = stablePeopleReview(peopleLinks, withoutReview,
-        sheetContactsBy(imported.snapshot, 'sourceKey'),
-        retainsAddress && ((key, address) => retainsAddress(key, address, false)), imported.reviewedMuse);
+        sheetContactsBy(imported.snapshot, 'sourceKey'), {
+          retainsAddress: retainsAddress && ((key, address) => retainsAddress(key, address, false)),
+          reviewedMuse: imported.reviewedMuse, retainedPhoneAccounts
+        });
       savedPeople = saved;
       savedRejections = rejected;
       if (imported.reviewedMuse.length && (JSON.stringify(saved) !== JSON.stringify(peopleLinks.people) ||
@@ -621,17 +627,22 @@ function loadReviewedContactImport(options: ContactImportOptions) {
       }
     }
     const dropped = new Set<typeof peopleLinks.people[number]>();
-    const needsAttention = (person: typeof peopleLinks.people[number]) => {
+    const needsAttention = (person: typeof peopleLinks.people[number], showInReview = peopleLinks.stableReview) => {
       if (dropped.has(person)) return;
       dropped.add(person);
-      if (peopleLinks.stableReview) reviewAttention.push(confirmationConflict(person));
+      if (showInReview) reviewAttention.push(confirmationConflict(person));
       for (const member of person.members) if (receipt && member.source !== 'google-contacts') {
         receipt.needsAttention.push({ kind: 'People link', label: person.displayName });
         receipt.carried--;
       }
     };
     contactSnapshotGraph({ ...imported, muse: imported.graphMuse, mailboxReviewRefs: new Set(mailboxReviewRefs) }, {
+      retainedPhoneAccounts: pinnedPhoneAccounts,
       onSheetConflict: peopleLinks.stableReview || receipt && migratingPeople && migratedPeopleLinks ? needsAttention : undefined,
+      onOwnerPhoneConflict: person => {
+        heldOwnerPhonePeople.push(person);
+        needsAttention(person, true);
+      },
       onMailboxConflict: person => {
         needsAttention(person);
         for (const member of person.members) if (member.source !== 'google-contacts') mailboxReviewRefs.add(memberRef(member));
@@ -650,7 +661,8 @@ function loadReviewedContactImport(options: ContactImportOptions) {
       const options = { ...old, muse: old.graphMuse, collectLinkEvidence: true,
         peopleLinks: originalPeopleLinks, mailboxReviewRefs: new Set(originalPeopleLinks.mailboxReviewRefs) };
       const before = contactSnapshotGraph({ ...options, peopleLinks: null });
-      const after = contactSnapshotGraph(options, { onMailboxConflict: () => {} });
+      const after = contactSnapshotGraph(options,
+        { retainedPhoneAccounts: pinnedPhoneAccounts, onMailboxConflict: () => {}, onOwnerPhoneConflict: () => {} });
       const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs,
         { activeRejections: peopleLinks.rejections, legacyRejectionKeys });
       imported.migratedPeopleLinks = packedPeopleReview(migrated).packed;
@@ -658,7 +670,7 @@ function loadReviewedContactImport(options: ContactImportOptions) {
       savedRejections = migrated.rejections;
     }
   }
-  return { ...imported, mailboxReviewRefs, savedPeople, savedRejections, reviewAttention, legacyRejectionKeys,
+  return { ...imported, mailboxReviewRefs, savedPeople, savedRejections, reviewAttention, legacyRejectionKeys, heldOwnerPhonePeople,
     sourceGroups: withoutReview ? reviewSourceGroups(withoutReview) : undefined };
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
