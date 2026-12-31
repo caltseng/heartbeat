@@ -90,11 +90,14 @@ test('auth, rate limits, invalid images and redirects become explicit partial re
     const f = fixture(t);
     f.request.profiles[1].photoUrl = 'https://scontent.fbcdn.net/second.png';
     f.request.profiles[1].pictureReference = 'https://www.facebook.com/photo/?fbid=2'; f.write();
-    let calls = 0;
-    const result = await saveProfilePhotos(f.input, f.output, async () => { calls++; return response(); });
+    const requested: string[] = [];
+    const result = await saveProfilePhotos(f.input, f.output, async url => {
+      requested.push(String(url));
+      return response();
+    });
     assert.equal(result.saved, 0); assert.equal(result.exitCode, 2);
     const manifest = JSON.parse(fs.readFileSync(path.join(f.output, 'photos', 'profile-photos.json'), 'utf8'));
-    assert.equal(calls, expectedCalls);
+    assert.deepEqual(requested, f.request.profiles.slice(0, expectedCalls).map(profile => profile.photoUrl));
     assert.deepEqual(manifest.profiles.map(p => p.status), statuses);
     assert.equal(manifest.profiles[0].httpStatus, httpStatus);
   }
