@@ -151,6 +151,8 @@ Never retry `omittedContent`, even via Takeout.
 
 Repeat `--gmail` for ledgers or their parent. Merge only owner-confirmed copies
 by message ID; keep unconfirmed originals and their dates as evidence only.
+An unconfirmed copy cannot trigger deduplication within a single confirmed
+copy or activate Gmail naming in Connections.
 Threads, names, and activity recency cannot regress without `--gmail-remove`.
 For an inflated legacy floor, set `--gmail-previous` to the prior build's
 `contact-import.json` and include its original Gmail inputs. Only an exact

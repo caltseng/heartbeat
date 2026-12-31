@@ -232,6 +232,32 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
   }
 });
 
+test('adding an unconfirmed copy leaves a single confirmed legacy projection unchanged', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-legacy-confirmation-');
+  const legacy = path.join(folder, 'legacy.json'), unconfirmed = path.join(folder, 'unconfirmed.json');
+  const retrievedAt = '2026-11-20T00:00:00.000Z';
+  const row = { timestamp: '2026-11-01T10:00:00.000Z', direction: 'sent', from: owner, to: ['ada@example.invalid'], cc: [] };
+  const raw = snapshot('synthetic', retrievedAt, []);
+  const { gaps, ...coverage } = raw.coverage;
+  fs.writeFileSync(legacy, JSON.stringify({ dataClass: 'synthetic', source: 'email', account: owner, retrievedAt,
+    coverage, observations: [row, row] }));
+  fs.writeFileSync(unconfirmed, JSON.stringify({ ...raw, accountEvidence: 'provider-reported' }));
+
+  const single = readGmailSnapshots([legacy], 'synthetic');
+  const mixed = readGmailSnapshots([legacy, unconfirmed], 'synthetic');
+  assert.equal(gmailCoverageSummary(mixed.gmail).messages, 2);
+  assert.deepEqual(mixed.gmail.observations, single.gmail.observations);
+  assert.equal(mixed.originals.length, 2);
+
+  const pending = readGmailMetadata(unconfirmed, 'synthetic');
+  const gmailNames = { names: new Map([['ada@example.invalid', new Map([['ada fixture', 'Ada Fixture']])]]),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
+  const model = (gmail: typeof pending | null) =>
+    connectionModel({ observations: null, gmail, gmailNames, timeZone: 'UTC', buildAt: retrievedAt });
+  assert.deepEqual(model(pending).addressNames, model(null).addressNames);
+  assert.equal(model(single.gmail).addressNames.get('ada@example.invalid'), 'Ada Fixture');
+});
+
 test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {
   const folder = tempFolder(t, 'gmail-snapshots-build-'), copies = path.join(folder, 'gmail');
   fs.mkdirSync(copies);

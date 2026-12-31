@@ -143,6 +143,8 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
     (a.retrievedAt ?? '') > (b.retrievedAt ?? '') ? 1 : a.inputDigest < b.inputDigest ? -1 : 1);
   // Filter before deduplication: even matching provider IDs do not authorize enrichment across this boundary.
   const confirmed = snapshots.filter(hasConfirmedGmailAccount);
+  const inputDigest = snapshotDigest(snapshots);
+  if (confirmed.length === 1) return { ...confirmed[0], inputDigest, snapshots, duplicatesRemoved: 0 };
   const accounts = new Set(confirmed.map(source => source.account));
   requireValue(accounts.size <= 1, 'Saved Gmail copies are from different accounts; merge only one mailbox.', 'gmail_account_mismatch');
   const { observations, duplicatesRemoved } = mergeSnapshotRows(confirmed);
@@ -168,7 +170,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
         completeness: completeness.size === 1 && (shared !== 'complete' || windowsTouch(confirmed)) ? shared : 'partial',
         basis: [...new Set(confirmed.map(source => source.coverage.basis))].join('; ') },
     observations, ...(nativeProvenance ? { nativeProvenance } : {}),
-    inputDigest: snapshotDigest(snapshots),
+    inputDigest,
     snapshots, duplicatesRemoved };
 }
 
