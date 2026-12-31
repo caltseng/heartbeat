@@ -379,25 +379,25 @@ ${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
     return museEvidence.length ? `<details><summary class="ui-disclosure">${title}</summary>${museEvidence.join('')}</details>` : '';
   };
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reachOut,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ACTIVITY_TIMELINE_SCRIPT, ACTIVITY_SCRIPT],
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ACTIVITY_TIMELINE_SCRIPT, ...(observations ? [ACTIVITY_SCRIPT] : [])],
     data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({
       observations: observations ? { period: observations.period, messages: observations.messages } : null, days })}</script>`,
     body: activitySummary(activityData, zone, { photoFor }),
     about: `<p>Partial history · ${escape(zone)}</p>
 <h3>Google Messages</h3>
-<p>Estimated message dates</p>
+${observations ? `<p>Estimated message dates</p>
 <section class="cards three" aria-label="Message dates">
 <div class="card"><div class="label">Dated messages</div><div id="inside-count" class="metric">—</div></div>
 <div class="card"><div class="label">Near range boundary</div><div id="boundary-count" class="metric">—</div></div>
 <div class="card"><div class="label">Date uncertain</div><div id="unknown-count" class="metric">—</div></div></section>
-<section class="panel"><div class="toolbar"><div><h2>Message activity</h2><small>${!observations ? 'No message activity available' : windowless ?
+<section class="panel"><div class="toolbar"><div><h2>Message activity</h2><small>${windowless ?
   'No date range' :
   escape(range)}</small></div>
 <label><span class="label">Conversation</span><select class="ui-select" id="conversation-filter"><option value="">All captured conversations</option>${conversations}</select></label></div>
 <div id="timeline" class="timeline" aria-label="Daily observed message counts"></div>
 <p id="empty-chart" class="notice">No dated messages in this selection.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Shown as outgoing</small></div><div><strong id="incoming-count">—</strong><small>Shown as incoming</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
-<p id="observation-count" class="muted"></p></section>
+<p id="observation-count" class="muted" role="status"></p></section>` : '<p>No message activity available.</p>'}
 ${museActivity(false, 'Reported Messenger and Instagram activity')}
 ${museActivity(true, 'Google Messages activity reported by Muse')}` });
 

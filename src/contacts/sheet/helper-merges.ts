@@ -113,6 +113,7 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
 }: { limit: number; isBusiness: (contact: PreviewContact) => boolean; choice?: boolean }) {
   const { values, entered } = grid, [headers] = values, rows = rowIndices(values);
   const readable = readableSheet(headers), faithDetail = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
+  const status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
   const faithAt = (row: unknown[], column: number) => explicitStatus(sheetFaith(row[column], row[faithDetail]));
   const active = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const contacts = ids.map(id => active.get(id));
@@ -130,15 +131,12 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   };
   const measure = (id: string) => {
     const fields = active.get(id).sheet.fields, row = values[rows.get(id)];
-    return headers.reduce<number>((count, header, column) => {
-      if (header === 'Contact ID' || header === MERGED_INTO_COLUMN ||
-        header === MERGE_INHERITED_PHONES_COLUMN || header === MERGE_SHARED_PHONES_COLUMN ||
-        header === MERGE_ADDED_MAILBOXES_COLUMN) return count;
-      if (header === CHRISTIAN_STATUS_COLUMN) return count + Number(faithAt(row, column) !== null);
-      if (readable && header === 'Also known as') return count;
-      const value = fields[header as string];
+    return Object.entries(fields).reduce((count, [field, value]) => {
+      if (field === 'Contact ID' || field === MERGED_INTO_COLUMN ||
+        field === MERGE_INHERITED_PHONES_COLUMN || field === MERGE_SHARED_PHONES_COLUMN ||
+        field === MERGE_ADDED_MAILBOXES_COLUMN) return count;
       return count + (Array.isArray(value) ? value.length : isBlankCell(value) ? 0 : 1);
-    }, 0);
+    }, Number(faithAt(row, status) !== null));
   };
   const [survivor, duplicate] = [...ids].sort((a, b) => measure(b) - measure(a) || rows.get(a) - rows.get(b));
   const keep = rows.get(survivor), alias = rows.get(duplicate);
@@ -222,7 +220,6 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
     parseFriendshipTags(union);
     if (union.length > prior.length) set(keep, tags, writeSheetTags(union, readable), FRIENDSHIP_TAGS_COLUMN);
   }
-  const status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
   const keepStatus = faithAt(values[keep], status), aliasStatus = faithAt(values[alias], status);
   const christianConflict = keepStatus !== null && aliasStatus !== null && keepStatus !== aliasStatus;
   const desired = christianConflict ? choice : keepStatus ?? aliasStatus;

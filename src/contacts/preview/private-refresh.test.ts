@@ -12,6 +12,7 @@ import { fakeSheetGrid, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts'
 import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
 import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
+import { GMAIL_COVERAGE_FILE, gmailCoverageFile } from '../sources/gmail-snapshots.ts';
 import { COVERAGE_LEDGER, type CoverageLedger } from './coverage-ledger.ts';
 import { checkRefreshBrowser } from './private-refresh-browser.ts';
 import { loadPrivateRefreshConfig, refreshCoverageBaselines } from './private-refresh-config.ts';
@@ -301,6 +302,95 @@ test('a saved Gmail migration manifest cannot replace newer published coverage',
     browser: async () => assert.fail('Browser verification ran after Gmail coverage dropped') }),
   { code: 'gmail_coverage_dropped' });
   assert.deepEqual(read(published).merged, newer);
+});
+
+function gmailFixture(f: ReturnType<typeof fixture>) {
+  const account = 'owner@example.invalid', latestActivity = '2026-11-24T10:00:00.000Z';
+  f.write('gmail.json', { schemaVersion: 2, dataClass: 'private', kind: 'gmail-native-metadata-evidence',
+    source: 'email', connector: 'gmail-metadata-native-v2', account, accountEvidence: 'owner-confirmed',
+    selectedFields: ['id', 'threadId', 'labelIds', 'payload.headers'],
+    retrieval: { retrievedAt: period.asOf, asOf: null, route: 'synthetic', query: null, pages: 1, cursorComplete: false, cursors: [] },
+    coverage: { start: null, end: null, completeness: 'partial', basis: 'Synthetic fixture' },
+    messages: Array.from({ length: 3 }, (_, index) => ({
+      message: { id: `m${index}`, threadId: `t${index}`, labelIds: ['SENT'], payload: { headers: [
+        { name: 'From', value: account }, { name: 'To', value: 'fixture@example.invalid' },
+        { name: 'Date', value: new Date(latestActivity).toUTCString() }] } },
+      direction: 'sent', directionEvidence: 'SENT label' })),
+    excludedCandidates: [] });
+  f.config.recipe.args.push('--gmail', 'gmail.json');
+  const coverage = (threads: number, namedAddresses = 0) =>
+    gmailCoverageFile({ threads, messages: threads, namedAddresses, latestActivity });
+  const targetFloor = (index: number, threads: number) =>
+    fs.writeFileSync(path.join(f.targets[index], GMAIL_COVERAGE_FILE), JSON.stringify(coverage(threads)));
+  const assertTargets = (counts: number[]) => {
+    for (const [index, target] of f.targets.entries()) {
+      assert.deepEqual(fs.readdirSync(target), [GMAIL_COVERAGE_FILE]);
+      assert.deepEqual(read(path.join(target, GMAIL_COVERAGE_FILE)), coverage(counts[index]));
+    }
+    assert.deepEqual(f.receipts().targets, {});
+    assert.equal(fs.existsSync(path.join(f.run, 'recovery-1')), false);
+  };
+  return { coverage, targetFloor, assertTargets };
+}
+
+test('fresh Gmail coverage checks both target orders even with a lower explicit floor', async t => {
+  for (const order of [['primary', 'secondary'], ['secondary', 'primary']]) {
+    await t.test(order.join(' then '), async t => {
+      const f = fixture(t), { coverage, targetFloor, assertTargets } = gmailFixture(f);
+      targetFloor(0, 3);
+      targetFloor(1, 10);
+      f.write('gmail-baseline.json', coverage(3));
+      f.config.recipe.args.push('--gmail-previous', 'gmail-baseline.json');
+      f.config.publishTargets = order;
+      await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+        browser: async () => assert.fail('Browser verification ran after Gmail coverage dropped') }), { code: 'gmail_coverage_dropped' });
+      assert.deepEqual(f.receipts().failure, { step: 'coverage', code: 'gmail_coverage_dropped' });
+      assertTargets([3, 10]);
+    });
+  }
+});
+
+test('a target advanced after build or before resume is not overwritten by a cached three-thread build', async t => {
+  const f = fixture(t), { targetFloor, assertTargets } = gmailFixture(f);
+  targetFloor(0, 3);
+  targetFloor(1, 3);
+  const config = f.configFile(), dependencies = { approve, readSheet: f.readSheet };
+  await assert.rejects(runPrivateRefresh(config, 'refresh', { ...dependencies, browser: async () => {
+    targetFloor(1, 10);
+  } }), { code: 'gmail_coverage_dropped' });
+  const originalBuild = f.receipts().steps.build;
+  assert.ok(originalBuild);
+  assertTargets([3, 10]);
+
+  await assert.rejects(runPrivateRefresh(config, 'refresh', { ...dependencies,
+    browser: async () => assert.fail('Browser verification should not run again') }), { code: 'gmail_coverage_dropped' });
+  assert.deepEqual(f.receipts().steps.build, originalBuild);
+  assert.deepEqual(f.receipts().failure, { step: 'coverage', code: 'gmail_coverage_dropped' });
+  assertTargets([3, 10]);
+});
+
+test('the explicit Gmail baseline still gates losses and approved removals stay in the build receipt', async t => {
+  const f = fixture(t), { coverage, targetFloor, assertTargets } = gmailFixture(f);
+  targetFloor(0, 3);
+  targetFloor(1, 3);
+  f.write('gmail-baseline.json', coverage(3, 1));
+  f.config.recipe.args.push('--gmail-previous', 'gmail-baseline.json');
+  const dependencies = { approve, readSheet: f.readSheet, browser: async () => {} };
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', dependencies), { code: 'gmail_coverage_dropped' });
+  assertTargets([3, 3]);
+
+  const approvedRun = f.directory('approved-run');
+  f.config.runDirectory = 'approved-run';
+  f.config.recipe.args.push('--gmail-remove', 'names', '--gmail-remove', 'threads');
+  targetFloor(1, 10);
+  await runPrivateRefresh(f.configFile(), 'refresh', dependencies);
+  const manifest = read(path.join(approvedRun, 'build', 'preview', 'contact-import.json'));
+  assert.deepEqual(manifest.gmail.coverageComparison.removed, ['names', 'threads']);
+  assert.equal(manifest.gmail.coverageComparison.previous.namedAddresses, 1);
+  assert.deepEqual(f.targets.map(target => read(path.join(target, GMAIL_COVERAGE_FILE)).merged.threads), [3, 3]);
+  const receipt = read(path.join(approvedRun, 'private-refresh-receipt.json'));
+  assert.equal(receipt.status, 'published');
+  assert.deepEqual(receipt.targets, { 1: 'published', 2: 'published' });
 });
 
 test('a real critical-field gate failure stops before browser verification and publication', async t => {

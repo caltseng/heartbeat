@@ -1,23 +1,24 @@
 # Connection Wrapped
 
-`contacts:wrapped` shares the [offline preview](contacts-preview.md)'s contact
-import flags, except the preview-only friendship tag catalogue and proposals.
-It writes immutable `wrapped.json`,
-`wrapped.md` and `wrapped-summary.json` into a fresh empty private folder.
-The summary retains coverage, availability, counts, ranks, ties and months;
-see the [privacy boundary](../privacy.md). No account or network access or
-source changes.
+`contacts:wrapped` uses [offline preview](contacts-preview.md) import flags
+except friendship tag catalogue and proposals. It writes immutable
+`wrapped.json`, `wrapped.md` and `wrapped-summary.json` to a fresh empty
+[private folder](../privacy.md), without network access or source changes.
 
-Use `--year` or twelve calendar months ending on the inclusive `--as-of`
-date in `--time-zone`. By default, use the local date just before the exclusive
-coverage end (Messages, then Gmail), or the saved Messages as-of date.
+Choose `--year` or twelve months through the inclusive local `--as-of` date
+in `--time-zone`. Default: day before coverage ends (Messages, then Gmail),
+otherwise saved Messages as-of.
 
-Coverage lists requested and observed months, retrieval times, completeness,
-record exclusions and identity-only counts.
+Coverage: requested/observed months, retrieval times, completeness, exclusions,
+identity-only counts. Summary: coverage, availability, counts, ranks, ties, months.
+
+Inferred dates need their original capture's support, not the combined span.
+Equivalent copies count once using a supporting capture. Independently verified
+dates count within the report window.
 
 Cards rank dated, deduplicated direct observations linked to saved people:
-Messages and Gmail separately, busiest months by distinct people, repeat
-connections, and current Sheet circles. Never sum overlapping lineages.
-Mark ties and explain unavailable cards. Use "Heartbeat Wrapped" only for
-complete, gap-free, fully placed coverage. No new-friend, reconnection, gap,
-trend, milestone, strength or percentage claims.
+separate Messages/Gmail rankings, busiest months by distinct people, repeat
+connections and current Sheet circles. Never sum overlapping lineages.
+Explain ties and unavailable cards. Use "Heartbeat Wrapped" only for complete,
+gap-free, fully placed coverage. No new-friend, reconnection, gap, trend,
+milestone, strength or percentage claims.

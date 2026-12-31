@@ -2225,7 +2225,9 @@ test('offline dashboard renders contact evidence safely and executes its filters
   assert.match(instagramCard, /data-source-state="missing">Never imported</);
   assert.ok(pages.people.includes('No saved date'));
   assert.ok(pages.activity.includes('Estimated message dates'));
-  const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.match(pages.activity, /id="observation-count"[^>]*role="status"/);
+  const activityData = (html: string) => JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  let data = activityData(pages.activity);
   const elements = new Map<string, { textContent: string; value: string; hidden: boolean; style: { setProperty: (name: string, value: string) => void };
     className: string; children: unknown[]; addEventListener: (name: string, listener: () => void) => void;
     replaceChildren: () => void; append: (...items: unknown[]) => void; setAttribute: () => void }>();
@@ -2250,10 +2252,27 @@ test('offline dashboard renders contact evidence safely and executes its filters
   assert.equal(elements.get('outgoing-count').textContent, 1);
   assert.equal(elements.get('incoming-count').textContent, 0, 'boundary candidates are not counted as confirmed in-window');
   assert.equal(elements.get('timeline').children.length, 14);
+  assert.match(elements.get('observation-count').textContent, /^3 assessed observations/);
   elements.get('conversation-filter').value = 'missing-fixture-thread';
   filter();
   assert.equal(elements.get('inside-count').textContent, 0);
   assert.equal(elements.get('empty-chart').hidden, false);
+  const emptySummary = elements.get('observation-count').textContent;
+  assert.match(emptySummary, /^0 assessed observations/);
+
+  const empty = renderWorkspace({ snapshot, observations: { ...observations, messages: [] }, suggestions: [] }).activity;
+  data = activityData(empty);
+  elements.clear();
+  vm.runInNewContext(ACTIVITY_SCRIPT, { document });
+  for (const id of ['inside-count', 'boundary-count', 'unknown-count', 'outgoing-count', 'incoming-count', 'direction-unknown'])
+    assert.equal(elements.get(id).textContent, 0, id);
+  assert.equal(elements.get('observation-count').textContent, emptySummary);
+  assert.equal(elements.get('empty-chart').hidden, false);
+
+  const missing = renderWorkspace({ snapshot, observations: null, suggestions: [] }).activity;
+  assert.match(missing, /<h3>Google Messages<\/h3>\s*<p>No message activity available\.<\/p>/);
+  assert.doesNotMatch(missing, /id="(?:inside-count|observation-count|conversation-filter|empty-chart|timeline)"/);
+  assert.ok(!missing.includes(ACTIVITY_SCRIPT));
 });
 
 test('CSV import builds one graph and reuses it for the dashboard', t => {

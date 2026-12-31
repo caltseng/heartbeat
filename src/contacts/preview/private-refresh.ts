@@ -449,20 +449,25 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       // A CSV or People directory alone is outside the gate's covered sources.
       const expectCoverageSources = Boolean(sheet || config.recipe.sheetFile || config.recipe.observationsFile ||
         config.recipe.gmailFile || museFiles.length || nativeFiles.length);
-      // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
-      const gmailPublishedFiles = refreshGmailFloors(config);
       const coverageBaselines = () => refreshCoverageBaselines(config);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
+        const gmailPublishedFiles = refreshGmailFloors(config);
+        const gmailPreviousFile = config.recipe.gmailPreviousFile ?? gmailPublishedFiles[0];
         importContactCSV({ ...config.recipe, output: directory, museFiles, nativeMetaFiles: nativeFiles,
-          previousCoverageFiles: coverageBaselines(), gmailPublishedFiles,
+          previousCoverageFiles: coverageBaselines(), gmailPreviousFile, gmailPublishedFiles,
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
         step = 'coverage';
         coveragePassed(path.join(directory, 'preview'), expectCoverageSources);
       });
       const preview = path.join(build, 'preview');
+      const gmailLedger = path.join(preview, GMAIL_COVERAGE_FILE);
+      const verifyGmailCoverage = () => requirePublishedGmailKept(
+        fileHash(gmailLedger, true) === null ? undefined : gmailLedger,
+        refreshGmailFloors(config), config.recipe.gmailRemovals);
       step = 'coverage';
       coveragePassed(preview, expectCoverageSources);
+      verifyGmailCoverage();
       requireUnusedEvidence(readUnusedEvidence(path.join(preview, COVERAGE_LEDGER), 'private'),
         coverageBaselines().map(file => readUnusedEvidence(file, 'private')));
       const verified = treeHashes(preview), files = publishableFiles(verified), buildDigest = hashJSON(verified);
@@ -488,8 +493,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         requireValue((!native || Date.now() < Date.parse(native.retention.expiresAt)) &&
           (!savedNative?.expiresAt || Date.now() < Date.parse(savedNative.expiresAt)),
           'Protected retention expired; no further target will be updated.', 'protected_retention_expired');
-        requirePublishedGmailKept(verified[GMAIL_COVERAGE_FILE] ? path.join(preview, GMAIL_COVERAGE_FILE) : undefined,
-          refreshGmailFloors(config), config.recipe.gmailRemovals);
+        verifyGmailCoverage();
         requireUnusedEvidence(readUnusedEvidence(path.join(preview, COVERAGE_LEDGER), 'private'),
           coverageBaselines().map(file => readUnusedEvidence(file, 'private')));
       } }, { build: preview, assets: files });

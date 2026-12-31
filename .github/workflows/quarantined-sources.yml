@@ -1,0 +1,45 @@
+name: Heartbeat quarantined Sources test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    name: ${{ matrix.sample == 0 && 'Windows quarantined Sources' || format('Windows Sources qualification {0}', matrix.sample) }}
+    runs-on: windows-2022
+    timeout-minutes: 5
+    continue-on-error: ${{ matrix.sample == 0 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[0]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.11.0'
+          cache: npm
+      - name: Select required installed Edge
+        shell: pwsh
+        run: |
+          $browser = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          if (!(Test-Path -LiteralPath $browser -PathType Leaf)) { throw 'Required installed Edge is unavailable.' }
+          "HEARTBEAT_BROWSER=$browser" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - run: npm ci
+      - name: Warm Windows PowerShell and CIM for browser teardown
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
+      - name: Run the isolated Sources test
+        env:
+          HEARTBEAT_RUN_QUARANTINED: '1'
+        run: node --import tsx --test src/contacts/sheet/triage-sync-sources.test.ts

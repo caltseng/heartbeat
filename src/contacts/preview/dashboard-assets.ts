@@ -8,7 +8,7 @@ const ACTIVITY_SCRIPT = `
 const data=JSON.parse(document.getElementById('preview-data').textContent);
 const filter=document.getElementById('conversation-filter');
 function update(){
-const messages=data.observations?data.observations.messages.filter(m=>!filter.value||m.threadUiId===filter.value):[];
+const messages=data.observations.messages.filter(m=>!filter.value||m.threadUiId===filter.value);
 const inside=messages.filter(m=>m.requestedWindowMembership==='inferred-inside'||m.requestedWindowMembership==='observed-date');
 const boundary=messages.filter(m=>m.requestedWindowMembership==='inferred-overlaps-boundary');
 document.getElementById('inside-count').textContent=inside.length;
