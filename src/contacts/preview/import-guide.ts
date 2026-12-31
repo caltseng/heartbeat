@@ -29,7 +29,7 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
       'In Google Sheets, open the approved workbook and confirm the People tab and rows to read.',
       'Save the approved refresh request in your private import folder.',
       'Refresh with `npm run contacts:refresh -- --request "<approved-refresh.json>" --output "<fresh-private-dir>"`.',
-      'To save tags, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link. Its pages save your changes; other copies are read-only.'
+      'To save tags, use your connected Sheet helper. Only the owner can authorize writes. If starting it manually, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link.'
     ]
   },
   {
@@ -114,4 +114,4 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   }
 ];
 
-export const IMPORT_INTRO = 'Keep original exports in a private import folder outside Git. Approve only new accounts, sources or date ranges; routine imports have standing approval. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.';
+export const IMPORT_INTRO = 'View saved data offline. Routine imports must stay within standing approval limits. Get fresh approval for new access, pairing, scope changes or exceeding limits. Keep original exports private and outside Git; they may contain messages even without media. Build each preview in an existing empty private folder.';

@@ -9,7 +9,7 @@ import { findBrowser } from '../../../scripts/fixtures.ts';
 import { errorCode, CollectionError, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { READ_FIELDS, writeGwscli } from './triage-sync.ts';
 import { UNDO_MOVED_MESSAGE, undoMoved, type SavedCell } from './helper-saves.ts';
-import { openEditStore } from './edit-store.ts';
+import { openEditStore, replayEditJournal } from './edit-store.ts';
 import { createHelperSession, mintPairingCode } from './helper-auth.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
   EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
@@ -132,7 +132,7 @@ test('a readable tag and faith save preserves the prior unknown status for Undo'
   assert.equal(writes.length, 1);
 });
 
-test('adding a status column to a readable tab installs its checkbox rule in the same write', async t => {
+test('the first readable status save leaves untouched statuses and the next contact row blank', async t => {
   const legacy = rows().map(row => row.slice(0, STATUS));
   const values = readableContactRows(legacy, new Map()), index = values[0].length;
   const { helper, calls } = fakeSheet({ initialValues: values, columns: index + 2, gridWidth: index + 2 });
@@ -144,14 +144,31 @@ test('adding a status column to a readable tab installs its checkbox rule in the
   const offer = await post();
   assert.ok(offer.columnApproval);
   const result = await post(offer.columnApproval);
+  assert.deepEqual(values.map(row => row[index]), ['christian_status', true, undefined],
+    'the first save must not materialize FALSE in untouched contacts or spare rows');
   assert.equal(result.state, 'saved', result.message);
   const batches = calls.filter(args => args[1] === 'update_spreadsheet' && args[2]?.startsWith('--spreadsheetId='));
   assert.equal(batches.length, 1);
   assert.ok(batches[0].includes(`--requests=${JSON.stringify({ setDataValidation: {
-    range: { sheetId: SHEET_GRID_ID, startRowIndex: 1, endRowIndex: 20, startColumnIndex: index, endColumnIndex: index + 1 },
+    range: { sheetId: SHEET_GRID_ID, startRowIndex: 1, endRowIndex: 2, startColumnIndex: index, endColumnIndex: index + 1 },
     rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
   } })}`));
-  assert.deepEqual(values.map(row => row[index]), ['christian_status', true, undefined]);
+  const [unmarked] = await helper.sync(body([{ contactId: ada.contactId, before: ada.after, after: ada.after,
+    christianStatus: { before: true, after: false } }]));
+  assert.equal(unmarked.state, 'saved', unmarked.message);
+  assert.equal(values[1][index], false);
+
+  const requestId = '12345678-9abc-4def-8123-456789abcdef';
+  const response = await request(port, { method: 'POST', path: '/v1/contacts/create',
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` }, body: JSON.stringify({
+      kind: 'contact-create', requestId, spreadsheetId: ID, selectedTab: TAB,
+      name: 'Casey Fixture', email: 'casey@example.test', tag: 'Work'
+    }) });
+  assert.equal(response.status, 200, response.body);
+  const created = JSON.parse(response.body);
+  assert.equal(created.state, 'saved', created.message);
+  assert.equal(values[3][values[0].indexOf('Contact ID')], `heartbeat-${requestId}`);
+  assert.deepEqual(values.map(row => row[index]), ['christian_status', false, undefined, null]);
 });
 
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
@@ -596,6 +613,74 @@ function rawRequest(port: number, method: string, urlPath: string, headers: Reco
     req.end();
   });
 }
+
+test('a competing helper cannot compact a live journal or lose an acknowledged edit', async t => {
+  const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-owner-synthetic-'), 'edits.jsonl');
+  const winner = fakeSheet({ editStoreFile }).helper;
+  const port = await winner.listen();
+  t.after(() => winner.close());
+  const write = (value: string, expected: string | null) => request(port, { method: 'POST', path: EDIT_STORE_PATH,
+    headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ key: LEGACY_CHART, value, expected }) });
+  assert.equal((await write('first', null)).status, 200);
+  assert.equal((await write('second', 'first')).status, 200);
+
+  const before = fs.readFileSync(editStoreFile, 'utf8');
+  const loser = fakeSheet({ editStoreFile, port }).helper;
+  const competing = assert.rejects(loser.listen(), { code: 'EADDRINUSE' });
+  const acknowledged = await write('third', 'second');
+  assert.equal(acknowledged.status, 200);
+  assert.deepEqual(JSON.parse(acknowledged.body), { ok: true, revision: 3 });
+  await competing;
+  assert.equal(fs.readFileSync(editStoreFile, 'utf8'), before +
+    JSON.stringify({ rev: 3, key: LEGACY_CHART, value: 'third' }) + '\n');
+  await winner.close();
+
+  const restarted = fakeSheet({ editStoreFile, port }).helper;
+  await restarted.listen();
+  t.after(() => restarted.close());
+  const replayed = replayEditJournal(fs.readFileSync(editStoreFile, 'utf8'));
+  assert.equal(replayed.revision, 3);
+  assert.equal(replayed.entries.get(LEGACY_CHART), 'third');
+});
+
+test('failed journal initialization releases the helper listener', async t => {
+  const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-failure-synthetic-'), 'edits.jsonl');
+  fs.writeFileSync(editStoreFile, 'invalid\n');
+  const helper = fakeSheet({ editStoreFile }).helper;
+  t.after(() => helper.close());
+  await assert.rejects(helper.listen(), { message: 'The edit store is damaged.' });
+  assert.equal(helper.server.listening, false);
+
+  fs.writeFileSync(editStoreFile, '');
+  await helper.listen();
+  assert.equal(helper.server.listening, true);
+});
+
+test('a request that finishes after helper restart cannot append to the journal', async t => {
+  const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-shutdown-synthetic-'), 'edits.jsonl');
+  const helper = fakeSheet({ editStoreFile }).helper;
+  const port = await helper.listen();
+  t.after(() => helper.close());
+  const received = new Promise<void>(resolve => helper.server.once('request', () => resolve()));
+  const payload = JSON.stringify({ key: LEGACY_CHART, value: 'late', expected: null });
+  const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: EDIT_STORE_PATH, headers: {
+    origin: `http://127.0.0.1:${port}`, [TRIAGE_SYNC_TOKEN_HEADER]: helper.token,
+    'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } });
+  t.after(() => { req.destroy(); });
+  const response = new Promise<number | undefined>((resolve, reject) => {
+    req.once('error', reject);
+    req.once('response', res => { res.resume(); res.once('end', () => resolve(res.statusCode)); });
+  });
+  req.flushHeaders();
+  await Promise.race([received, response]);
+  const closed = helper.close();
+  await helper.listen();
+  req.end(payload);
+  assert.equal(await response, 503);
+  await Promise.all([closed, helper.close()]);
+  assert.equal(fs.readFileSync(editStoreFile, 'utf8'), '');
+});
 
 // A synthetic publish folder outside every Git worktree, as the private preview output is.
 function publishFolder(t: { after: (cleanup: () => void) => void }) {

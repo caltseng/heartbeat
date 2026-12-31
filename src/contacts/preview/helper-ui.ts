@@ -11,12 +11,17 @@ const SHEET_SAVES = `<section class="app-sheet-saves" hidden>
 const HOUSEHOLD = `<section class="app-household" hidden><div class="app-household-heading"><h3>Household</h3>
 <button type="button" class="ui-icon-button ui-ghost app-household-edit" aria-label="Edit household" title="Edit household">${icon('edit')}</button></div>
 <div class="app-household-view"></div>
+<div class="app-household-review" hidden>
+<h4 tabindex="-1">Review Sheet changes</h4><p class="app-household-conflict muted" role="status"></p>
+<div class="app-household-current app-household-view"></div>
+<ul class="app-household-moves" hidden></ul></div>
 <form class="app-household-form" hidden><label>Household name<input class="ui-input" name="name" maxlength="120" required autocomplete="off"></label>
 <fieldset><legend>Members</legend><div class="ui-chip-list app-household-members"></div>
 <input type="search" class="ui-input app-household-search" aria-label="Add a member by name" placeholder="Add a member by name" autocomplete="off">
 <div class="app-household-results"></div></fieldset>
 <label>Notes<textarea class="ui-input" name="notes" maxlength="2000" rows="3" placeholder="For example, children's names"></textarea></label>
 <div class="app-household-actions"><button type="submit" class="ui-button ui-primary">${icon('check')}Save</button>
+<button type="button" class="ui-button ui-primary app-household-apply" hidden>${icon('check')}Apply draft</button>
 <button type="button" class="ui-button app-household-cancel">Cancel</button></div></form>
 <p class="app-household-status muted" role="status"></p></section>`;
 
@@ -30,7 +35,10 @@ export const HELPER_UI_STYLE = `textarea:focus-visible{outline:2px solid var(--a
 .app-household-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-bottom:var(--space-2)}
 .app-selection .app-household-heading h3{margin:0}
 .app-household-view{display:grid;gap:var(--space-1)}.app-household-view p{margin:0}
-.app-household-notes{white-space:pre-wrap;color:var(--text-2)}
+.app-household-notes{white-space:pre-wrap;color:var(--text-2);overflow-wrap:anywhere}
+.app-household-review{display:grid;gap:var(--space-2);background:var(--sunken);border-radius:var(--radius-input);padding:var(--space-3);margin-bottom:var(--space-3);overflow-wrap:anywhere}
+.app-household-review h4,.app-household-review p,.app-household-moves{margin:0}
+.app-household-review .app-household-moves{padding-inline-start:0;list-style-position:inside}
 .app-household-form{display:grid;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input)}
 .app-household-form label{display:grid;gap:var(--space-1);font-weight:600}
 .app-household-form fieldset{display:grid;gap:var(--space-2);margin:0;padding:0;border:0;min-width:0}
@@ -45,7 +53,10 @@ export const HELPER_UI_STYLE = `textarea:focus-visible{outline:2px solid var(--a
 .app-contact-form label{display:grid;gap:var(--space-1);font-weight:600}.app-contact-form input{width:100%;min-width:0}
 .app-contact-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
 .app-contact-status{margin:var(--space-2) 0 0}.app-contact-status:empty{display:none}
-@media(max-width:899px){.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}}
+@media(max-width:899px){
+.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}
+.app-household-review:not([hidden]) + .app-household-form textarea{height:4.5rem}
+}
 ${SHEET_MERGE_STYLE}`;
 
 export const HELPER_UI_SCRIPT = `(()=>{
@@ -175,8 +186,11 @@ const householdEdit=household.querySelector('.app-household-edit'),memberList=ho
 const memberSearch=household.querySelector('.app-household-search'),memberResults=household.querySelector('.app-household-results');
 const peopleById=new Map(people.filter(person=>person.taggable).map(person=>[person.id,person]));
 let shownHousehold=null,householdFor=null,householdRead=0,draftMembers=[],householdFormId=null,savingHousehold=false,householdFailed=false;
+let householdConflict=null;
 const householdCancel=household.querySelector('.app-household-cancel');
-const householdSave=householdForm.querySelector('[type=submit]'),saveLabel=householdSave.innerHTML;
+const householdSave=householdForm.querySelector('[type=submit]'),householdApply=household.querySelector('.app-household-apply');
+const householdReview=household.querySelector('.app-household-review'),householdCurrent=household.querySelector('.app-household-current');
+const householdMoves=household.querySelector('.app-household-moves'),householdConflictMessage=household.querySelector('.app-household-conflict');
 const memberName=id=>peopleById.get(id)?.name??'Someone not on this page';
 function householdText(value){
  if(!value)return [el('p','No household yet.','muted')];
@@ -189,7 +203,10 @@ function renderHousehold(){
  const label=shownHousehold?'Edit household':'Add household';
  householdEdit.setAttribute('aria-label',label);householdEdit.title=label;
 }
-function closeHouseholdForm(){householdFormId=null;householdForm.hidden=true;householdView.hidden=false;householdEdit.hidden=false;}
+function closeHouseholdForm(){
+ householdFormId=null;householdConflict=null;householdReview.hidden=householdApply.hidden=householdForm.hidden=true;
+ householdSave.hidden=false;householdView.hidden=false;householdEdit.hidden=false;
+}
 async function drawHousehold(person){
  const show=onHelper&&helperReady&&!!person?.taggable&&!person.members;
  reveal(household,show);
@@ -234,27 +251,37 @@ memberSearch.addEventListener('input',drawMemberResults);
 householdEdit.onclick=()=>{
  const person=peopleById.get(householdFor);if(!person||householdEdit.hidden)return;
  householdFormId=crypto.randomUUID();
- householdSave.innerHTML=saveLabel;
  householdForm.elements.name.value=shownHousehold?.name??'';householdForm.elements.notes.value=shownHousehold?.notes??'';
  draftMembers=shownHousehold?[...shownHousehold.members]:[person.id];memberSearch.value='';drawMembers();
  householdForm.hidden=false;householdView.hidden=true;householdEdit.hidden=true;householdStatus.textContent='';
  householdForm.elements.name.focus();
 };
 householdCancel.onclick=()=>{
- closeHouseholdForm();householdEdit.focus();
+ const conflicted=householdConflict,person=peopleById.get(householdFor);
+ closeHouseholdForm();
+ if(conflicted)void drawHousehold(person).then(()=>{if(householdFor===person?.id&&!householdFormId)householdEdit.focus();});
+ else householdEdit.focus();
 };
-householdForm.onsubmit=async event=>{
+householdForm.onsubmit=event=>{
  event.preventDefault();
+ void saveHouseholdDraft(false);
+};
+householdApply.onclick=()=>{if(householdForm.reportValidity())void saveHouseholdDraft(true);};
+async function saveHouseholdDraft(applying){
  const formId=householdFormId;
  if(savingHousehold||!formId)return;
+ if(applying?householdApply.hidden:householdSave.hidden||householdConflict)return;
+ const baseline=applying?householdConflict.household:shownHousehold;
  const person=householdFor;
  let confirmed=false,notWritten=false;
- savingHousehold=householdSave.disabled=householdCancel.disabled=true;
+ savingHousehold=householdSave.disabled=householdApply.disabled=householdCancel.disabled=true;
  householdStatus.textContent='Saving to your Sheet…';legacyHouseholdStatus();
  try{
-  const body={kind:'household-edit',householdId:shownHousehold?.id??null,
+  const moves=applying?householdConflict.moves.filter(move=>draftMembers.includes(move.contactId)):[];
+  const body={kind:'household-edit',householdId:baseline?.id??null,
    name:householdForm.elements.name.value,notes:householdForm.elements.notes.value,members:draftMembers,
-   ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})};
+   ...(baseline?{before:{name:baseline.name,notes:baseline.notes,members:baseline.members}}:{}),
+   ...(moves.length?{reviewedMoves:moves}:{})};
   const draft={creationId:formId,openingContact:person,edit:body};
   const save=window.heartbeatSaving?.saveHousehold;
   let result;
@@ -268,21 +295,36 @@ householdForm.onsubmit=async event=>{
   notWritten=result.state==='conflict'&&result.notWritten===true;
   if(householdFormId!==formId)return;
   householdStatus.textContent=confirmed?'Saved to the Sheet.':result.message;
-  if(result.household&&(result.household.members.includes(person)||result.state!=='saved'))shownHousehold=result.household;
-  else if(result.state==='saved')shownHousehold=null;
-  renderHousehold();
-  if(body.householdId===null&&result.state==='conflict'&&result.household){
-   householdView.hidden=false;
-   householdSave.innerHTML=${JSON.stringify(icon('check'))}+'Apply draft';
+  if(result.state==='conflict'&&Object.hasOwn(result,'household')){
+   const moves=result.moves??[];
+   // A blocking conflict may skip move comparison; keep the prior evidence for the next Apply.
+   householdConflict={household:result.household,moves:result.moves??householdConflict?.moves??[]};
+   householdConflictMessage.textContent=result.message+' Your draft is still below.';
+   householdCurrent.replaceChildren(el('small','In your Sheet'),...(result.household?householdText(result.household):[]));
+   householdCurrent.hidden=!result.household;
+   householdMoves.replaceChildren(...moves.map(move=>
+    el('li','Move '+memberName(move.contactId)+' from '+(move.householdName||'an unnamed household'))),
+    ...(result.unassigned??[]).map(id=>el('li',memberName(id)+' no longer belongs to another household.')));
+   householdMoves.hidden=!householdMoves.childElementCount;
+   householdReview.hidden=false;householdSave.hidden=true;
+   householdApply.hidden=!result.household&&body.householdId!==null;
+   householdStatus.textContent='';
+   householdReview.querySelector('h4').focus();
+  }else if(result.state==='conflict'&&!notWritten){
+   householdApply.hidden=householdSave.hidden=true;
+   householdCancel.disabled=false;householdCancel.focus();
   }
-  if(result.state==='saved'){closeHouseholdForm();householdEdit.focus();}
+  if(confirmed){
+   shownHousehold=result.household?.members.includes(person)?result.household:null;
+   renderHousehold();closeHouseholdForm();householdEdit.focus();
+  }
  }catch(error){if(householdFormId===formId)householdStatus.textContent=error.message;}
  finally{
-  savingHousehold=householdSave.disabled=householdCancel.disabled=false;
+  savingHousehold=householdSave.disabled=householdApply.disabled=householdCancel.disabled=false;
   householdFailed=!confirmed&&!notWritten;legacyHouseholdStatus();
   if(confirmed)void sheetStatus(householdFor!==person);
  }
-};
+}
 function redrawContact(area,person){
  return contactAreas.get(area)===person&&area.getClientRects().length&&window.heartbeatDrawContactInfo?.(area,person.key);
 }

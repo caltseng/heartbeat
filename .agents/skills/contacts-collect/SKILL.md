@@ -14,21 +14,22 @@ Required: [shared operating rules](../../../docs/spec/contacts-technical-spec.md
 [request and handoff contract](../../../docs/spec/contacts-technical-spec.md) and
 [product scope](../../../docs/spec/contacts-store-spec.md).
 
-1. Establish requested source/account references, period, zone/as-of, output and
-   checkpoint/resume choice. Compose [Google](../contacts-google-identities/SKILL.md),
-   [email](../contacts-email-activity/SKILL.md), [text](../contacts-text-activity/SKILL.md),
-   [Messenger](../contacts-messenger-activity/SKILL.md) and
-   [WhatsApp](../contacts-whatsapp-activity/SKILL.md) as requested.
+1. Establish synthetic source/account references, period, zone/as-of, output and
+   checkpoint/resume choice. Use fixtures for the requested source shapes.
+   For WhatsApp, use the demo or prepared synthetic WhatsApp pages, not
+   Web captures, iPhone exports or Muse replies. Those private routes belong
+   to [contacts-retrieve](../contacts-retrieve/SKILL.md) and
+   [contacts-whatsapp-activity](../contacts-whatsapp-activity/SKILL.md).
 2. For a fresh account-free demo:
 
 ```powershell
 npm run contacts:collect -- --demo --output .private\contacts\demo-001
 ```
 
-For prepared input:
+For a prepared synthetic request:
 
 ```powershell
-npm run contacts:collect -- --request .private\contacts\run-001\request.json
+npm run contacts:collect -- --request .private\contacts\demo-001\request.synthetic.json
 ```
 
 3. Inspect the atomically saved `collection.json`: manifest, records, provenance

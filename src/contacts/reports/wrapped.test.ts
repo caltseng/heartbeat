@@ -239,7 +239,7 @@ test('Wrapped retains eligible attribution after a newer unknown Gmail copy', ()
     observations: [row] };
   const gmail = mergeGmailSources([{
     ...older, inputDigest: 'newer-fixture', retrievedAt: asOf,
-    observations: [{ ...row, direction: 'unknown', from: null, to: [], timestamp: '2026-02-02T12:00:00Z' }]
+    observations: [{ ...row, direction: 'unknown', from: null, to: [], cc: ['bee@example.invalid'], timestamp: null }]
   }, older]);
   const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
   const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, timeZone: 'UTC', buildAt: asOf });

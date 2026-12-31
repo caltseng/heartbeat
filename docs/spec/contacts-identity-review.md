@@ -334,9 +334,9 @@ Keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, 
 ### Sheet helper
 
 `npm run contacts:sheet-helper -- install --config "<private triage-sync.json>"`
-registers a hidden, single-instance per-user task at sign-in. Task Scheduler
-restarts the supervisor on failure; the supervisor restarts the helper with
-backoff. `%LOCALAPPDATA%\Heartbeat\sheet-helper` holds `sheet-helper.log`
+registers one hidden per-user sign-in task. Task Scheduler restarts the
+supervisor, which restarts the helper with backoff.
+`%LOCALAPPDATA%\Heartbeat\sheet-helper` holds `sheet-helper.log`
 (1 MB rotation) and `service.json` (persistent key and pairing secret).
 Commands: `start`, `stop`, `status` (**0** running, **3** stopped), `uninstall`, `pair`.
 
@@ -349,19 +349,20 @@ Headless `gwscli` closes input and uses saved
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
 approval; prompted writes fail visibly. `GET /v1/saves` lists recent saves;
 `POST /v1/saves/undo` reverts unchanged cells.
-`GET|POST /v1/households` reads or writes and verifies names, notes, members,
-and Household (review); saves add the households tab when needed.
-Guarded and direct creation send `creationId`, `openingContact`, and `edit`.
-An identical manual retry confirms the existing household without another write.
-Changed drafts or an already-housed opening contact require conflict review.
-Checking never resends a save.
-Adding `christian_status` needs browser approval for the fresh grid and batch.
-Preflight shares a parsed tag table across card checks and splits; later batches
-and readback reread it. Writes log previous values in
+`GET|POST /v1/households` reads, writes and verifies names, notes, members and
+Household (review), creating the tab as needed. Both create routes send
+`creationId`, `openingContact` and `edit`. Identical retries confirm without
+rewriting; checking never resends. Changed drafts or an already-housed opening
+contact trigger review. Conflicts keep the draft separate, show current Sheet
+details and assignment changes before **Apply draft**. Moved rows or columns
+prevent save confirmation and Undo.
+Adding `christian_status` needs browser approval for grid and batch.
+Preflight shares a tag table across checks and splits; batches and readback
+reread it. Writes log prior values in
 `triage-sync-receipts.jsonl`.
 
-Drafts exclude businesses. Normally save through the dashboard helper.
-Check receipts for unverified writes before **Retry Sheet sync**. Conflicts:
+Drafts exclude businesses. Save through the dashboard helper.
+Check receipts before **Retry Sheet sync**. Tag conflicts:
 **Keep my draft** or **Use Sheet value**. Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Set absolute `cli.executable` if off PATH.

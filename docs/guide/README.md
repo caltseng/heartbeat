@@ -1,17 +1,16 @@
 # Heartbeat user guide
 
-Heartbeat shows contacts and saved message dates offline. It never sends
-messages, runs on a schedule or uploads data. Missing dates mean "unknown",
-not "no contact".
+View contacts and saved dates offline. Writing tags needs an
+[owner-authorized Sheet connection](save-to-sheet.md). See [import limits](../privacy.md#standing-owner-approval-for-routine-bounded-runs).
+No sending or scheduled retrieval. Missing dates mean "unknown", not "no contact".
 
 ![Home with fictional people](../assets/screenshots/home.png)
 
 <img src="../assets/screenshots/home-narrow.png" alt="Home on a phone" width="260">
 
-The sidebar groups **Activity** and **Sources** under **Data**. On narrow
-screens, open the top bar menu. **Find anyone** (`Ctrl+K`) shows saved details
-and available reach-out actions on any page. Tagging needs saved Sheet
-contacts. Home and the sidebar count saved tags, not drafts.
+Find **Activity** and **Sources** under **Data** (in the top bar menu on phones).
+**Find anyone** (`Ctrl+K`) opens saved details and reach-out actions from any page.
+Tagging needs Sheet contacts. Home and the sidebar count only saved tags.
 
 ## Pages
 
@@ -42,5 +41,4 @@ number appear only while **Show unsaved numbers** is on.
 - [Refresh your data](refresh.md)
 - [Mark businesses and hide people](businesses-and-hiding.md)
 
-New words are explained in the [glossary](glossary.md). Feature rules live in
-the [spec index](../spec/README.md).
+See the [glossary](glossary.md) and [spec index](../spec/README.md).
