@@ -1,3 +1,15 @@
 {
-  "quarantined": []
+  "quarantined": [
+    {
+      "test": "src/contacts/sheet/triage-sync-sources.test.ts",
+      "item": "a520eac4576347ec9ce931774ba1ee21--quarantine-and-fix-flaky-test-paired-sou",
+      "date": "2026-12-31",
+      "runners": ["windows-2022"],
+      "run_urls": [
+        "https://github.com/caltseng/heartbeat/actions/runs/52874904915/job/163689212783",
+        "https://github.com/caltseng/heartbeat/actions/runs/52874904915/job/163729022298"
+      ],
+      "reenable": "After the fix merges, verify 20 consecutive fresh, unskipped windows-2022 passes, then remove the marker, registry entry and temporary workflow."
+    }
+  ]
 }
