@@ -467,7 +467,7 @@ test('Review links does not offer the owner under a Sheet merge survivor name', 
   assert.deepEqual(targets(), []);
 });
 
-test('Review links and Connections exclude only valid captured owner phone matches', () => {
+test('Review links and Connections exclude only valid captured owner phone matches', t => {
   const value = fixture(), rows = value.tabs[0].values;
   const phoneRow = (id: string, name: string, value: string) =>
     [id, name, [], [], [{ label: 'Home', value }], [], [], ''];
@@ -489,14 +489,36 @@ test('Review links and Connections exclude only valid captured owner phone match
     linkReviewEvidence: { reviewEvidenceDigest: 'fixture', contactsInputDigest: 'fixture', gmailInputDigest: null,
       sheetIdentityFingerprint: 'fixture' }
   };
-  const graph = contactSnapshotGraph({ ...input, collectLinkEvidence: true });
-  const review = prepareLinkPeople(input, graph);
-  assert.deepEqual(review.contacts.map(contact => contact.id).sort(), ['invalid', 'peer']);
+  const { selfLinks } = nameRule(t, ['Fixture Alias=Invalid Fixture']);
+  for (const [name, rule] of [['Invalid Fixture', null], ['Fixture Alias', selfLinks]] as const) {
+    const muse: MuseSource[] = [{ source: 'messenger', selfOmitted: true, retrievedAt: now,
+      records: [name, 'Peer Fixture'].map((name, index) => ({
+        chatType: 'one_to_one', reportedChatId: `fixture-${index}`, participants: [{ id: String(100 + index), name }],
+        reportedLatestSentAt: asOf
+      })) }];
+    const graph = contactSnapshotGraph({ ...input, selfLinks: rule, muse, collectLinkEvidence: true });
+    const review = prepareLinkPeople({ ...input, selfLinks: rule }, graph);
+    assert.deepEqual(review.contacts.map(contact => contact.id).sort(), ['invalid', 'peer']);
+    const messengerChats = new Set(graph.chats.filter(chat => chat.platform === 'messenger').map(chat => chat.id));
+    const people = graph.nodes.filter(node => node.chats.some(id => messengerChats.has(id)));
+    assert.equal(people.length, 2);
+    assert.deepEqual(people.filter(node => node.sheetContactKey).map(node => node.sheetContactKey),
+      [input.snapshot.contacts.find(contact => contact.id === 'peer').sourceKey]);
+  }
   for (const { displayName, sourceKey } of input.snapshot.contacts.filter(contact => contact.id.startsWith('owner-'))) {
     const peopleLinks: PeopleLinks = { reviewEvidenceDigest: 'fixture', people: [{ displayName,
       members: [{ source: 'google-contacts', sourceKey }] }] };
     assert.throws(() => contactSnapshotGraph({ ...input, peopleLinks }), /visible, non-owner Sheet contact/);
   }
+  const rawNames = ['+12025550100', '202-555-0101', '+12025550102', '555-0103'];
+  const graph = contactSnapshotGraph({ ...input, snapshot: { contacts: [] }, muse: [
+    { source: 'messenger', selfOmitted: true, retrievedAt: now, records: rawNames.map((name, index) => ({
+      chatType: 'one_to_one', reportedChatId: `raw-fixture-${index}`, participants: [{ id: String(200 + index), name }],
+      reportedLatestSentAt: asOf
+    })) }
+  ] });
+  assert.deepEqual(Object.fromEntries(graph.nodes.map(node => [node.label, !!node.isOwner])),
+    Object.fromEntries(rawNames.map((name, index) => [name, index < 2])));
 });
 
 test('identity keys and the connection pipeline tolerate unnamed entries from every source', t => {

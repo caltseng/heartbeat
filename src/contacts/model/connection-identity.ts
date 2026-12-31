@@ -127,16 +127,18 @@ export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: Iter
   return targets.size === 1 ? [...targets][0] : null;
 }
 
-function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
-  return new Set(threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true)
-    .flatMap(row => row.phones.map(capturedPhoneKey))).filter((key): key is string => key !== null));
+export function messagesSelfParticipants(threads: TextObservations['threads'] = []) {
+  return threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true));
+}
+function messagesOwnerPhones(threads: TextObservations['threads']) {
+  return new Set(messagesSelfParticipants(threads).flatMap(row => row.phones.map(capturedPhoneKey))
+    .filter((key): key is string => key !== null));
 }
 function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionOptions['selfLinks'],
   threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts), mergedOwner?: SavedContact | null) {
   const name = selfLinks?.ownerName, phones = messagesOwnerPhones(threads);
   const names = new Set([name].filter(Boolean));
-  const capturedSelfNames = (threads ?? []).flatMap(thread => (thread.participants ?? [])
-    .filter(row => row.isSelf === true && messagesPersonName(row.displayName)).map(row => row.displayName));
+  const capturedSelfNames = messagesSelfParticipants(threads).map(row => row.displayName).filter(messagesPersonName);
   const email = contacts.some(row => row.sheet) ? mailboxKey : emailKey;
   const emails = new Set((selfLinks?.ownerAddresses ?? []).map(email).filter(Boolean));
   const contact = (row: SavedContact) => row === mergedOwner || names.has(comparableName(row.displayName)) || row.addresses.some(({ type, value }) =>
