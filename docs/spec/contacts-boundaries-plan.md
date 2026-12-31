@@ -38,15 +38,18 @@ after losing the reply. Never turn uncertainty into a second write.
 
 ## Ordered review slices
 
-**HB1 — Narrow: prove a Gmail evidence gap first.** After all plan check-ins, extend
+**HB1 — Narrow: prove a Gmail evidence gap first.** Extend
 `sources/gmail-snapshots.test.ts` with a supported cross-copy duplicate, permuted input and
-one conflicting or unconfirmed fact. Existing tests already cover deterministic input order,
-partial newer copies, and coverage regression. Keep existing behavior if an independent
+one conflicting or unconfirmed fact. Keep existing behavior if an independent
 offline rebuild and report readback already satisfy the cases. Otherwise fix precedence
 locally first; move only genuinely shared pure merge or eligibility policy into `core/`
 if needed by both ingestion and report projection. Preserve parsed formats, IDs and
 reviewed choices; adapt only the consumers proven to disagree, delete only replaced
 branches after parity, and revert the code change without rewriting inputs.
+*Disposition:* [#429](https://github.com/caltseng/heartbeat/pull/429),
+[#430](https://github.com/caltseng/heartbeat/pull/430) and
+[#431](https://github.com/caltseng/heartbeat/pull/431) cover it; `core/gmail-evidence.ts`
+now owns message identity Wrapped took from an adapter.
 
 **HB2 — Narrow: reconcile one lost household reply.** Independently reviewable after
 the plan gate; no dependency on HB1's evidence rules. In `sheet/helper-households.ts`,

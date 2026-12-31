@@ -3,7 +3,7 @@ import type { ConnectionOptions } from './connection-types.ts';
 import { compareMuseInstants, type Observations, type MuseRecency } from '../links/messages-observations.ts';
 import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { nativeProjectionName } from '../protected/run-request.ts';
-import { hasConfirmedGmailAccount } from '../sources/gmail-metadata.ts';
+import { hasConfirmedGmailAccount } from '../core/gmail-evidence.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import type { SourceFieldCoverage } from './field-coverage.ts';
 

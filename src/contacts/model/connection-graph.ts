@@ -17,7 +17,8 @@ import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, cont
 import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
 import { instagramHandle, instagramHandleMatch, instagramPairNames } from '../core/instagram-handles.ts';
 import { localDate } from '../core/period.ts';
-import { gmailAddressNames, hasConfirmedGmailAccount } from '../sources/gmail-metadata.ts';
+import { gmailAddressNames } from '../sources/gmail-metadata.ts';
+import { hasConfirmedGmailAccount } from '../core/gmail-evidence.ts';
 import { maxDay, whatsappChatDate, whatsappMemberDate } from '../sources/whatsapp-metadata.ts';
 import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';

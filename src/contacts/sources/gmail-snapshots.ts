@@ -3,7 +3,8 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, isDigest, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, hasConfirmedGmailAccount, historicalGmailRows, humanName, knownGmailAttribution, mergeTakeoutGmailCopies, mergeTakeoutGmailRows,
+import { gmailMessageKey, hasConfirmedGmailAccount } from '../core/gmail-evidence.ts';
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, historicalGmailRows, humanName, knownGmailAttribution, mergeTakeoutGmailCopies, mergeTakeoutGmailRows,
   readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
@@ -40,11 +41,6 @@ function gmailSnapshotFiles(inputs: readonly string[]): string[] {
   requireValue(unique.length - runs <= MAX_SNAPSHOTS && runs <= MAX_GWSCLI_GMAIL_RUNS,
     `Choose at most ${MAX_SNAPSHOTS} Gmail copies and ${MAX_GWSCLI_GMAIL_RUNS} gwscli run folders.`, 'gmail_snapshot_invalid');
   return unique;
-}
-
-function gmailMessageKey(row: GmailRow) {
-  return row.providerMessageId !== undefined ? `id:${row.providerMessageId}` :
-    `row:${JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []])}`;
 }
 
 const UNCONFIRMED_COVERAGE: GmailSource['coverage'] = { start: null, end: null, completeness: 'unknown',
@@ -362,6 +358,6 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
   return { gmail: merged, originals: merged.snapshots, files: merged.snapshots.map(source => byDigest.get(source.inputDigest).file) };
 }
 
-export { gmailSnapshotFiles, gmailMessageKey, gmailCoverageSummary, mergeGmailSources, previousGmailFloors, parseGmailRemoval,
+export { gmailSnapshotFiles, gmailCoverageSummary, mergeGmailSources, previousGmailFloors, parseGmailRemoval,
   gmailCoverageComparison, requireGmailKept, requirePublishedGmailKept, gmailCoverageFile, readGmailSnapshots, GMAIL_COVERAGE_FILE };
 export type { GmailRemoval };

@@ -581,11 +581,6 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
-function hasConfirmedGmailAccount(source: GmailSource) {
-  return source.account !== null && (source.accountEvidence === 'owner-confirmed' ||
-    (source.accountEvidence === undefined && source.nativeProvenance === undefined));
-}
-
 export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeTakeoutGmailRows,
-  hasConfirmedGmailAccount, knownGmailAttribution, mergeTakeoutGmailCopies, historicalGmailRows, withHistoricalRows };
+  knownGmailAttribution, mergeTakeoutGmailCopies, historicalGmailRows, withHistoricalRows };
 export type { GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };
