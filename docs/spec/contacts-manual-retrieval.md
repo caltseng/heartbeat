@@ -7,54 +7,52 @@ Use mocks for development/review; only an approved real trial proves capability.
 
 ## Capability canary, bulk retrieval and closeout
 
-Verify fields, stable IDs, cursors and omissions before access. Only structured
-records with provenance prove enumeration; otherwise report unknown/partial
-coverage or unsupported capability. Don't widen fields or switch routes.
-Content access requires the [bounded processor exception](../privacy.md#bounded-processor-access-exception).
+Before access, verify fields, stable IDs, cursors and omissions. Only structured,
+provenanced records prove enumeration; otherwise report unknown/partial coverage
+or unsupported capability. Don't widen fields or switch routes. Content requires
+the [bounded processor exception](../privacy.md#bounded-processor-access-exception).
 
-Canary one non-excluded, provider-qualified row from immutable private bytes
-through adapter, validated handoff and projection. Empty/exclusion-only is
-inconclusive. Bulk requires a passing canary and unchanged bounds/budgets.
-Preserve IDs, dates, labels, selected headers, unknowns and provenance; use
-native adapters instead of truncating. Separate originals, projections and
-receipts; reject content and credentials.
+Bulk requires a passing canary: one eligible provider-qualified row from immutable private
+bytes through adapter, handoff validation and projection. Empty/excluded rows
+are inconclusive; keep bounds/budgets unchanged. Native adapters preserve IDs,
+dates, labels, selected headers, unknowns and provenance without truncation.
+Separate originals, projections and receipts; reject content and credentials.
 
 Record retrieval time, fields, digest, bounds, cursors/pages, overlap/dedup,
 budgets, exclusions and gaps. Reconcile delivery/bytes before retry. Retain
-receipts/watermarks; advance only after valid complete traversal. Partial
-cursors aid recovery, not completeness.
+receipts and watermarks; advance only after valid complete traversal. Partial
+cursors support recovery only.
 
 ## Exact local handoff boundary
 
 `npm run contacts:retrieve-save -- --input <projected-run.json> --output <existing-directory>`
-validates a projected `ManualRun` and atomically creates `manual-handoff.json`
-without clobbering. No auth, fetching, tool inspection, consent, completeness
-certification, purge or import. Protect projected input before invoking; input
-and output share retention/deletion scope.
+validates projected `ManualRun` only, atomically saving `manual-handoff.json`
+without overwriting. Browser observations, Muse reports, native Gmail/WhatsApp
+metadata batches and downloads keep their own formats. No auth, fetching, tool
+inspection, consent, completeness certification, purge or import. Protect input
+first; input/output share retention and deletion scope.
 
 See [`validateManualRun`/`validateHandoff`](../../src/contacts/review/manual-retrieval.ts)
-and [examples](../../src/contacts/review/manual-retrieval.test.ts). List every requested source,
-even unavailable ones. Use `private` for actual retrieval, `synthetic` for fixtures.
-Complete requires declared complete coverage, no gaps and exhausted pages; exhaustion
-alone doesn't establish completeness. `operation`/`responseRefs` are real read-only locators, never
-payloads, secrets, queries or invented citations. `retrievedAt` isn't an event time or last contact.
+and [examples](../../src/contacts/review/manual-retrieval.test.ts). List all requested sources,
+including unavailable ones. Classify actual retrieval as `private`, fixtures as `synthetic`.
+Completeness requires declared complete coverage, no gaps and exhausted pages.
+`operation`/`responseRefs` are real read-only locators, not payloads, secrets,
+queries or invented citations. `retrievedAt` isn't event or contact time.
 
-Allow only approved identity, thread, membership and event fields: no display names/titles,
-extra provider fields, subjects, snippets, bodies, notes or credentials. Validation isn't
-reconciliation. Counts don't supply events; Google identity snapshots don't establish
-historical membership or activity.
+Allow only approved identity, thread, membership and event fields. Exclude display names/titles,
+extra provider fields, subjects, snippets, bodies, notes and credentials. Validation isn't
+reconciliation. Counts aren't events; Google identity snapshots don't prove historical membership or activity.
 
 ### Default group-name request for supplemental retrievals
 
-Request available group names and membership for Google Messages through the
-approved browser or [owner-run Muse phone route](#google-messages-via-muse).
-Per-run approval is required. Use null for missing group names; never invent
-them. Names must be nonblank, at most 200 characters, with at most 100 members
-per group. No direct titles in browser handoffs; no bodies, snippets, subjects
-or attachments in either output. This does not expand `ManualRun`.
+With per-run approval, request Google Messages group names and membership via
+browser or [owner-run Muse](#google-messages-via-muse). Names must be nonblank,
+at most 200 characters, or null if unavailable. Browser: at most 100 distinct
+participants per chat; no direct titles. Neither route includes bodies, snippets,
+subjects or attachments, or expands `ManualRun`.
 
-Messenger and Instagram's Muse routes exposed content; don't request groups or
-membership under metadata-only approval. Their participant/admin helpers write.
+Messenger and Instagram Muse exposed content; metadata-only approval excludes
+group/membership requests. Participant/admin helpers write.
 [`messages-observations.ts`](../../src/contacts/links/messages-observations.ts)
 validates saved shapes; [fixtures](../../src/contacts/preview/contact-csv.test.ts)
 prove projection, not provider capability.
@@ -64,39 +62,34 @@ Real `ManualRun` handoffs stop before import; see the
 
 ## Processing and failure semantics
 
-For Google Messages Web, follow the [browser exception](../privacy.md#bounded-processor-access-exception).
-Use the configured zone. Ambiguous labels and list activity aren't message
-events or "last sent" dates.
+Google Messages Web follows the [browser exception](../privacy.md#bounded-processor-access-exception)
+and configured zone. Ambiguous labels and list activity aren't events or last-sent dates.
 
-The initially rendered messages are not a history limit; scroll within the
-approved budget, deduplicate snapshot-local IDs and disclose a budget/no-progress
-stop. Incomplete scrolling or date parsing is a limitation, not proof the period
-is unavailable.
+Scroll beyond initially rendered messages within budget. Deduplicate snapshot-local
+IDs and disclose budget/no-progress stops. Incomplete scrolling/parsing doesn't
+prove unavailability.
 
-Without exact timestamp/identity evidence, publish a partial thread-reference
-handoff with snapshot-local IDs, unknown coverage and empty events (not zero
-interaction). UI ID/direction/transport/date-label
-observations may go in a separate metadata-only input file; never treat uncertain
-labels as canonical timestamps or copy a divider's clock onto every message.
+Without exact timestamps/identities, save partial thread references with
+snapshot-local IDs, unknown coverage and empty events (not zero interaction).
+Separate metadata-only UI observations may contain ID, direction, transport and
+date labels. Never canonize uncertain labels or reuse a divider's clock across messages.
 
-With explicit owner approval, save inferred calendar-day metadata as a separate
-observation subset with original labels, row provenance, browser zone, inference
-basis, missing-year assumptions and day precision. Reject impossible dates and
-weekday mismatches; handle year rollover chronologically. Window membership is
-inside/outside/boundary-overlap (a candidate only)/unknown. Neither year
-heuristics nor an outgoing UI flag verifies native time, sending or activity.
+With explicit owner approval, save inferred days separately with original labels,
+row provenance, browser zone, inference basis, missing-year assumptions and day
+precision. Reject impossible dates/weekday mismatches; handle year rollover
+chronologically. Window membership: inside/outside/boundary-overlap (candidate
+only)/unknown. Neither year heuristics nor outgoing flags verify native time, sending or activity.
 
-Canary automatic downloads with a synthetic link before sign-in: verify the
-private destination and no agent-app copy. Move only the exact named file,
-unchanged; reference it from a separate projection. A native picker needs the
-owner to save. Verify file and bundle before reporting success. Use a fresh
-capture/output for new bounds (`custom` for 14 days).
+Before sign-in, canary a synthetic download to verify private destination and
+no agent-app copy. Move only the exact named file, unchanged; reference it from
+a separate projection. Owner saves via native picker. Verify file and bundle.
+New bounds need fresh capture/output (`custom` for 14 days).
 
-Distinguish auth (`ready`, `requires_setup`, `unsupported`) from capability and
-prepared/sent/confirmed/durable delivery. Stop an auth-failed source for owner
+Separate auth (`ready`, `requires_setup`, `unsupported`), capability and
+prepared/sent/confirmed/durable delivery. Pause auth-failed sources for owner
 sign-in; continue other approved sources. Save supported records with specific
-gaps. Storage/validation failure exits 1 with sanitized diagnostics and no
-bundle; repeat only with fresh approval and output.
+gaps. Storage/validation failure: exit 1, sanitized diagnostics, no bundle.
+Repeat only with fresh approval and output.
 
 ## Per-source routes
 
@@ -128,6 +121,10 @@ the [processor exception](../privacy.md#bounded-processor-access-exception).
 private v1 `muse-reported-chat-recency`, source `text-messages`, partial coverage
 with nonempty `gaps`, nullable unknowns and offset timestamps or calendar-day
 recency. A reported `nativeEvidenceVerified` flag never verifies native evidence.
+Both Muse phone queries exclude the owner and cap rosters at 100, separate from
+chat budgets. Omit only known oversized groups from `records`, report them in
+`gaps`, and retain other supported chats with `partial` coverage. Never truncate
+or split rosters or edit saved originals to pass validation.
 See the [preview contract](contacts-preview.md#chat-recency-groups-and-the-connections-map)
 for merging and display.
 
