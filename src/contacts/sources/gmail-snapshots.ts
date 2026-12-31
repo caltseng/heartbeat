@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, mergeTakeoutGmailRows, readGmailMetadata,
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, humanName, mergeTakeoutGmailRows, readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
 // What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
@@ -47,7 +47,7 @@ function rowKey(row: GmailRow) {
 }
 
 // The same message in two saved Gmail copies. Facts known in both (thread, time, direction, sender) must agree; a
-// sparser copy never erases what the other knows. Newer header names replace older ones for the same address.
+// sparser copy never erases what the other knows. Only usable newer names replace older names for the same address.
 function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
   const conflicts: string[] = [];
   if (older.providerThreadId !== undefined && newer.providerThreadId !== undefined &&
@@ -61,7 +61,11 @@ function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
   const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
   const headers = new Map([...(older.nativeHeaders ?? []), ...(newer.nativeHeaders ?? [])]
     .map(header => [`${header.name.toLowerCase()}\0${header.value}`, header]));
-  const newerNamedAddresses = new Set(newer.headerNames?.map(({ address }) => emailKey(address)));
+  const newerNamedAddresses = new Set<string | null>();
+  for (const { address, name } of newer.headerNames ?? []) {
+    const key = emailKey(address);
+    if (key !== null && humanName(name, key) !== null) newerNamedAddresses.add(key);
+  }
   const headerNames = [...(older.headerNames ?? []).filter(({ address }) => !newerNamedAddresses.has(emailKey(address))),
     ...(newer.headerNames ?? [])];
   return { ...older, ...newer, timestamp: newer.timestamp ?? older.timestamp,

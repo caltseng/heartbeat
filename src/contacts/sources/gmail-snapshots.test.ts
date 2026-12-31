@@ -182,6 +182,18 @@ test('repeated Gmail messages keep what each copy knows and stop on conflicting 
     assert.equal(gmailAddressNames(merged, null).get('ada@example.invalid')?.name, 'Ada Fixture');
   }
 
+  const placeholder = sent('m1', 't1', 'Ada <ada@example.invalid>', at);
+  for (const [first, second] of [[full, placeholder], [placeholder, full]]) {
+    const older = save('older', '2026-11-20T00:00:00.000Z', [first]);
+    const newer = save('newer', '2026-11-25T00:00:00.000Z', [second]);
+    const merged = mergeGmailSources([older, newer]);
+    assert.equal(gmailAddressNames(merged, null).get('ada@example.invalid')?.name, 'Ada Fixture');
+  }
+  const renamed = sent('m1', 't1', 'Ada Updated <ada@example.invalid>', at);
+  const mergedNames = mergeGmailSources([save('older', '2026-11-20T00:00:00.000Z', [full]),
+    save('newer', '2026-11-25T00:00:00.000Z', [renamed])]);
+  assert.equal(gmailAddressNames(mergedNames, null).get('ada@example.invalid')?.name, 'Ada Updated');
+
   const conflicts: [string, unknown][] = [
     ['thread', sent('m1', 't9', 'Ada Fixture <ada@example.invalid>', at)],
     ['date', sent('m1', 't1', 'Ada Fixture <ada@example.invalid>', '2026-11-02T10:00:00Z')],
