@@ -888,15 +888,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const unconfirmed = mergeLog.entries.filter(entry => entry.state === 'undo-failed' || entry.state === 'undo-pending');
     const saved = mergeLog.entries.filter(entry => entry.state === 'saved');
     if (!saved.length) return { saves: saves.list(unconfirmed) };
-    let live: Awaited<ReturnType<typeof read>>;
-    try { live = await read(checkedGridId, true); }
-    catch (error) {
+    let confirmed: typeof saved;
+    try {
+      const live = await read(checkedGridId, true);
+      rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
+      confirmed = saved.filter(({ merge, cells }) => matchesMerge(live, cells, merge, 'after', cell => cell.written));
+    } catch (error) {
       if (!unconfirmed.length) throw error;
       return { saves: saves.list(unconfirmed), message: 'Could not check other merges in your Sheet.' };
     }
-    rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
-    return { saves: saves.list([...unconfirmed, ...saved.filter(({ merge, cells }) =>
-      matchesMerge(live, cells, merge, 'after', cell => cell.written))]) };
+    return { saves: saves.list([...unconfirmed, ...confirmed]) };
   }
 
   async function editHousehold(body: unknown, form?: { id: string; openingContact: string }) {

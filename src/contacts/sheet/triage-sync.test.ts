@@ -1730,6 +1730,14 @@ test('Sheet merge recovers Undo after an unavailable read-back and helper restar
   const partial = await another.recent();
   assert.equal(partial.message, 'Could not check other merges in your Sheet.');
   assert.deepEqual(partial.saves, [unconfirmed]);
+
+  sheet.setUnreachable(false);
+  const mergedInto = sheet.values[0].indexOf(MERGED_INTO_COLUMN);
+  const contactC = sheet.values.findIndex(row => row[0] === 'contact-c');
+  sheet.values[contactC][mergedInto] = true;
+  const invalid = await another.recent();
+  assert.equal(invalid.message, 'Could not check other merges in your Sheet.');
+  assert.deepEqual(invalid.saves, [unconfirmed]);
 });
 
 test('Sheet merge Undo remains retryable after restart when the write never launched', async t => {
