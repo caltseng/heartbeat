@@ -444,7 +444,7 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
     { name: 'Date', value: sentDate }
   ], 'sent', 'labelIds contains SENT');
   const unknownCopy = message(null, [], [{ name: 'Cc', value: 'other@example.invalid' }], 'unknown', null);
-  for (const order of [[eligibleCopy, unknownCopy], [unknownCopy, eligibleCopy]]) {
+  for (const order of [[eligibleCopy, unknownCopy], [unknownCopy, eligibleCopy], [eligibleCopy, unknownCopy, eligibleCopy]]) {
     const orderFile = path.join(folder, 'unknown-cc-duplicate.json');
     fs.writeFileSync(orderFile, JSON.stringify(base(order, 'owner-confirmed', 'owner@example.invalid')));
     const [row] = readGmailMetadata(orderFile, 'private').observations;

@@ -309,6 +309,9 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   const messages = array(value.messages, 'native Gmail messages');
   requireValue(messages.length <= (takeout ? GMAIL_TAKEOUT_MAX_MESSAGES : 5000), 'Native Gmail metadata exceeds its bounded run.');
   const observations = new Map<string, GmailRow>();
+  // Recipient headers from copies with known direction, sender and date; unknown copies can't add recipients once one exists.
+  const attributedHeaders = new Map<string, GmailNativeHeader[]>();
+  const attributed = (row: GmailRow) => row.direction !== 'unknown' && row.from !== null && row.timestamp !== null;
   let duplicateProviderIdsCollapsed = 0;
   const hasValue = (field: unknown) =>
     field !== undefined && field !== null && (!Array.isArray(field) || field.length > 0);
@@ -408,7 +411,11 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       ...(selected.has('payload.headers') ? { nativeHeaders, ...(headerNames.length ? { headerNames } : {}) } : {}),
       directionEvidence: directionEvidence === null ? [] : [directionEvidence] };
     const previous = observations.get(id);
-    if (!previous) { observations.set(id, row); continue; }
+    if (!previous) {
+      observations.set(id, row);
+      if (!takeout && attributed(row)) attributedHeaders.set(id, nativeHeaders);
+      continue;
+    }
     if (takeout) {
       duplicateProviderIdsCollapsed++;
       observations.set(id, mergeTakeoutGmailRows(previous, row));
@@ -450,9 +457,11 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
         .flatMap(header => parseMailboxes(header.value)))];
       requireValue(mergedSenders.length <= 1, 'Repeated Gmail provider IDs contain conflicting sender headers.');
       previous.from = mergedSenders[0] ?? null;
-      previous.to = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'to')
+      if (attributed(row)) attributedHeaders.set(id, [...(attributedHeaders.get(id) ?? []), ...nativeHeaders]);
+      const recipientHeaders = attributedHeaders.get(id) ?? previous.nativeHeaders ?? [];
+      previous.to = [...new Set(recipientHeaders.filter(header => header.name.toLowerCase() === 'to')
         .flatMap(header => parseMailboxes(header.value)))];
-      previous.cc = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'cc')
+      previous.cc = [...new Set(recipientHeaders.filter(header => header.name.toLowerCase() === 'cc')
         .flatMap(header => parseMailboxes(header.value)))];
       if (row.bcc) previous.bcc = row.bcc;
       const mergedNames = mailboxNames(previous.nativeHeaders ?? []);
