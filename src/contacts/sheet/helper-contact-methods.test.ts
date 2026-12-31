@@ -8,7 +8,7 @@ import { planCreateContact } from './helper-create-contact.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { fakeSheet as movingSheet, HEADERS as SYNC_HEADERS, ID as SYNC_ID, PANEL, SHEET_GRID_ID, TAB as SYNC_TAB } from './triage-sync-fixture.ts';
+import { fakeSheet as movingSheet, HEADERS as SYNC_HEADERS, ID as SYNC_ID, SHEET_GRID_ID, TAB as SYNC_TAB } from './triage-sync-fixture.ts';
 
 // Synthetic contacts only; a fake gwscli holds one in-memory tab.
 const TAB = 'Synthetic contacts', ID = 'synthetic-contact-info-sheet', NOW = '2026-12-01T12:00:00.000Z', GRID = 7;
@@ -224,9 +224,10 @@ test('contact info Add warns when a column changes between planning and writing'
     sheet.helper.check();
     const port = await sheet.helper.listen();
     t.after(() => sheet.helper.close());
+    const origin = `http://127.0.0.1:${port}`;
     const response = await api(port, 'POST', '/v1/contact-methods', {
       ...addRequest, spreadsheetId: SYNC_ID, selectedTab: SYNC_TAB, selectedGridId: SHEET_GRID_ID
-    }, PANEL);
+    }, origin);
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, { state: 'conflict', contact: null,
       message: 'Sheet rows or columns moved during the save. Another cell may have changed. Check your Sheet before trying again.' });
@@ -239,7 +240,7 @@ test('contact info Add warns when a column changes between planning and writing'
           key: { column: 0, header: 'Contact ID', value: 'contact-b' }, value: written }] },
       { kind: 'helper-cell-readback', applied: false, moved: true }
     ]);
-    assert.deepEqual((await api(port, 'GET', '/v1/saves', undefined, PANEL)).body.saves, []);
+    assert.deepEqual((await api(port, 'GET', '/v1/saves', undefined, origin)).body.saves, []);
   });
 });
 

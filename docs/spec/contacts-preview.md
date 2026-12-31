@@ -87,11 +87,9 @@ Exports omit grids/comments; writes require approval, read-back and reconciliati
 [**Quick tag**](contacts-identity-review.md#friendship-tags) shares drafts and
 Undo. Hints never assign tags/faith. Cards show portraits, chats, tags and status.
 
-**Add contact info** (also postal-only) needs the original Sheet tab and
-unique contact ID; if unverified, refresh and reopen. Retries show Sheet
-values. If rows or columns moved during a save, Add warns that another cell may
-have changed and asks you to check the Sheet before trying again. Only confirmed
-saves support Undo.
+**Add contact info** (including postal-only contacts) needs the original tab and
+unique contact ID. Retries show Sheet values. If cells moved, check the Sheet:
+another cell may have changed. Undo requires a confirmed save.
 
 ## Saved People identity source and per-build review
 
