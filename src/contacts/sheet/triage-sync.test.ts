@@ -12,7 +12,7 @@ import { UNDO_MOVED_MESSAGE, undoMoved, type SavedCell } from './helper-saves.ts
 import { openEditStore } from './edit-store.ts';
 import { createHelperSession, mintPairingCode } from './helper-auth.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
-  EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
+  EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { parseGwscli } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';

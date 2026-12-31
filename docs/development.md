@@ -22,6 +22,9 @@ npm run ci
 - The [quarantine registry](../.github/quarantine.json) takes `{ "test": "src/example.test.ts",
   "item": "<Phalanx ID>" }` entries in `quarantined`. Use exact repo-relative paths.
   The runner reports listed files without loading them; `[]` changes nothing.
+  Quarantined files run in a separate non-blocking workflow. Dispatch that
+  workflow on `main` after the fix merges and cite 20 consecutive fresh,
+  unskipped passes on each affected runner before re-enabling.
 - `scripts/docs.test.ts` checks Owner rules, budgets, script index and links.
   Link [privacy.md](privacy.md) instead of duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, not live endpoints, accounts, devices or

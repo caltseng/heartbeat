@@ -77,12 +77,17 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
         return document.getElementById('workspace-save-label').textContent;
       })()`), '1 change not saved');
       assert.equal(values[0][STATUS], undefined, 'merely showing the approval does not write a column');
-      assert.equal(await run(`(async()=>{
+      await run(`(async()=>{
         document.getElementById('workspace-save-approve').click();
         const end=Date.now()+9000;
-        while(localStorage.getItem(${faithKey})!==null&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
-        return document.getElementById('workspace-save-label').textContent;
-      })()`), 'All changes saved');
+        const label=document.getElementById('workspace-save-label');
+        // Sources can repaint after the iframe clears the shared draft.
+        while(Date.now()<end){
+          if(localStorage.getItem(${faithKey})===null&&label.textContent==='All changes saved')return;
+          await new Promise(resolve=>setTimeout(resolve,25));
+        }
+        throw new Error('Sources did not confirm the Christian status save: '+label.textContent);
+      })()`);
       assert.deepEqual([values[0][STATUS], values[1][STATUS]], ['christian_status', true]);
     });
   } finally { await helper.close(); }
