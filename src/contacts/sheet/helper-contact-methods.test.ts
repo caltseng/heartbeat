@@ -8,6 +8,7 @@ import { planCreateContact } from './helper-create-contact.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { fakeSheet as movingSheet, HEADERS as SYNC_HEADERS, ID as SYNC_ID, SHEET_GRID_ID, TAB as SYNC_TAB } from './triage-sync-fixture.ts';
 
 // Synthetic contacts only; a fake gwscli holds one in-memory tab.
 const TAB = 'Synthetic contacts', ID = 'synthetic-contact-info-sheet', NOW = '2026-12-01T12:00:00.000Z', GRID = 7;
@@ -210,6 +211,39 @@ test('a declined write with matching read-back does not create a contact save or
   assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
 });
 
+test('contact info Add warns when a column changes between planning and writing', async t => {
+  const email = SYNC_HEADERS.indexOf('Email addresses');
+  for (const layout of ['insertion', 'duplicate header insertion', 'reorder']) await t.test(layout, async t => {
+    const wrongHeader = layout === 'reorder' ? 'Phone numbers' : layout === 'insertion' ? 'New notes' : 'Email addresses';
+    const sheet = movingSheet({ beforeWrite(values) {
+      for (const [index, row] of values.entries()) {
+        if (layout !== 'reorder') row.splice(email, 0, index === 0 ? wrongHeader : 'notes');
+        else [row[email], row[email + 1]] = [row[email + 1], row[email]];
+      }
+    } });
+    sheet.helper.check();
+    const port = await sheet.helper.listen();
+    t.after(() => sheet.helper.close());
+    const origin = `http://127.0.0.1:${port}`;
+    const response = await api(port, 'POST', '/v1/contact-methods', {
+      ...addRequest, spreadsheetId: SYNC_ID, selectedTab: SYNC_TAB, selectedGridId: SHEET_GRID_ID
+    }, origin);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { state: 'conflict', contact: null,
+      message: 'Sheet rows or columns moved during the save. Another cell may have changed. Check your Sheet before trying again.' });
+    const written = '[{"label":"","value":"ben@example.invalid"}]';
+    assert.deepEqual([sheet.values[0][email], sheet.values[2][email], sheet.values[2][email + 1]], [wrongHeader, written, '[]']);
+    assert.equal(sheet.writes.length, 1);
+    assert.deepEqual(sheet.receipts.map(({ at, ...entry }) => entry), [
+      { kind: 'helper-cell-write', spreadsheetId: SYNC_ID, sheetIds: { selected: SHEET_GRID_ID }, addSheet: null,
+        cells: [{ tab: 'selected', row: 2, column: email, header: 'Email addresses', prior: '[]', written,
+          key: { column: 0, header: 'Contact ID', value: 'contact-b' }, value: written }] },
+      { kind: 'helper-cell-readback', applied: false, moved: true }
+    ]);
+    assert.deepEqual((await api(port, 'GET', '/v1/saves', undefined, origin)).body.saves, []);
+  });
+});
+
 test('a write that requires approval returns current values and the approval instructions', async t => {
   const approval = 'gwscli asked for approval. Choose Always allow for Sheet updates in gwscli, then retry.';
   const sheet = fakeSheet(values => { values[2][3] = '[]'; throw new Error(approval); });
@@ -246,6 +280,24 @@ test('contact info Add refuses a stale Sheet or tab and duplicate contact IDs wi
   assert.deepEqual(sheet.tab.values, beforeRows);
 });
 
+test('contact info Add refuses ambiguous headers before sending a write', async t => {
+  const sheet = fakeSheet();
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const header = sheet.tab.values[0];
+  for (const name of ['Email addresses', 'Contact ID']) {
+    header.push(name);
+    const response = await api(port, 'POST', '/v1/contact-methods', addRequest, `http://127.0.0.1:${port}`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { state: 'conflict', notWritten: true, contact: null,
+      message: 'The Sheet has duplicate contact info or Contact ID columns. Nothing was written.' });
+    header.pop();
+  }
+  assert.equal(sheet.writes, 0);
+  assert.deepEqual(sheet.receipts, []);
+});
+
 test('contact info Add refuses a replacement tab with the original title even if the helper started on the replacement', async t => {
   const sheet = fakeSheet();
   sheet.tab.sheetId = GRID + 1;
@@ -268,15 +320,27 @@ test('contact info Add refuses a replacement tab with the original title even if
   assert.equal(sheet.writes, 1);
 });
 
-test('contact info Add does not confirm or offer Undo when its ID becomes ambiguous during readback', async t => {
-  const sheet = fakeSheet(values => { values.push([...values[2]]); });
+test('contact info Add warns when a duplicate contact row takes the original row coordinate', async t => {
+  const sheet = movingSheet({ beforeWrite(values) { values.splice(2, 0, [...values[2]]); } });
   sheet.helper.check();
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
   const origin = `http://127.0.0.1:${port}`;
-  const { body } = await api(port, 'POST', '/v1/contact-methods', addRequest, origin);
-  assert.deepEqual([body.state, body.contact, body.saveId, body.notWritten], ['conflict', null, undefined, undefined]);
-  assert.equal(sheet.writes, 1);
+  const { status, body } = await api(port, 'POST', '/v1/contact-methods', {
+    ...addRequest, spreadsheetId: SYNC_ID, selectedTab: SYNC_TAB, selectedGridId: SHEET_GRID_ID
+  }, origin);
+  assert.equal(status, 200);
+  assert.deepEqual(body, { state: 'conflict', contact: null,
+    message: 'Sheet rows or columns moved during the save. Another cell may have changed. Check your Sheet before trying again.' });
+  const email = SYNC_HEADERS.indexOf('Email addresses'), written = '[{"label":"","value":"ben@example.invalid"}]';
+  assert.equal(sheet.writes.length, 1);
+  assert.deepEqual([sheet.values[2][email], sheet.values[3][email]], [written, '[]']);
+  assert.deepEqual(sheet.receipts.map(({ at, ...entry }) => entry), [
+    { kind: 'helper-cell-write', spreadsheetId: SYNC_ID, sheetIds: { selected: SHEET_GRID_ID }, addSheet: null,
+      cells: [{ tab: 'selected', row: 2, column: email, header: 'Email addresses', prior: '[]', written,
+        key: { column: 0, header: 'Contact ID', value: 'contact-b' }, value: written }] },
+    { kind: 'helper-cell-readback', applied: false, moved: true }
+  ]);
   assert.deepEqual((await api(port, 'GET', '/v1/saves', undefined, origin)).body.saves, []);
 });
 
