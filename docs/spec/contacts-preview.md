@@ -45,8 +45,8 @@ CSV export time defaults unknown; invalid instants fail.
 Gmail matches replies by address, then by mailbox using visible thread evidence
 or unique spelling. Extra Bcc recipients make mail shared without appearing.
 SQLite uses selected snapshots and reviewed dates. Muse provides timestamps.
-Google Messages counts are unavailable without a capture; an empty capture or
-filtered selection means zero assessed, not zero in the full history.
+Without a Google Messages capture, counts are unavailable. Empty captures or
+filtered selections show zero assessed, not zero in the full history.
 
 ## Selected Sheet identity source
 
