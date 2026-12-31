@@ -26,6 +26,10 @@ cursors aid recovery, not completeness.
 
 ## Exact local handoff boundary
 
+Use the selected route's saved format. The projected-run command below does
+not wrap browser observations, Muse reports, native Gmail or WhatsApp
+metadata batches, or native downloads in `ManualRun`.
+
 `npm run contacts:retrieve-save -- --input <projected-run.json> --output <existing-directory>`
 validates a projected `ManualRun` and atomically creates `manual-handoff.json`
 without clobbering. No auth, fetching, tool inspection, consent, completeness
@@ -49,9 +53,10 @@ historical membership or activity.
 Request available group names and membership for Google Messages through the
 approved browser or [owner-run Muse phone route](#google-messages-via-muse).
 Per-run approval is required. Use null for missing group names; never invent
-them. Names must be nonblank, at most 200 characters, with at most 100 members
-per group. No direct titles in browser handoffs; no bodies, snippets, subjects
-or attachments in either output. This does not expand `ManualRun`.
+them. Names must be nonblank and at most 200 characters. Browser observations
+allow at most 100 distinct participants per chat. No direct titles in browser
+handoffs; no bodies, snippets, subjects or attachments in either output. This
+does not expand `ManualRun`.
 
 Messenger and Instagram's Muse routes exposed content; don't request groups or
 membership under metadata-only approval. Their participant/admin helpers write.
@@ -128,6 +133,12 @@ the [processor exception](../privacy.md#bounded-processor-access-exception).
 private v1 `muse-reported-chat-recency`, source `text-messages`, partial coverage
 with nonempty `gaps`, nullable unknowns and offset timestamps or calendar-day
 recency. A reported `nativeEvidenceVerified` flag never verifies native evidence.
+Both Muse phone sources allow at most 100 participants per chat, excluding the
+owner in the query. For a known oversized roster, omit only that group from
+the generated `records`, report the limit in `gaps`, and keep the other
+supported chats with `partial` coverage. Do not truncate or split the roster
+or edit a saved original to make it pass validation. This per-chat limit is
+separate from each route's chat budget.
 See the [preview contract](contacts-preview.md#chat-recency-groups-and-the-connections-map)
 for merging and display.
 
