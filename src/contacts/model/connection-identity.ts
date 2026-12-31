@@ -387,14 +387,18 @@ function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, s
   };
 }
 
+function eligibleGmailRows(gmail: GmailSource) {
+  return hasConfirmedGmailAccount(gmail) ? gmail.observations.filter(
+    (row): row is GmailRow & { timestamp: string; from: string } =>
+      row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
+}
+
 // Eligibility follows the mailbox, but the identity and review keys retain the raw address the owner wrote to.
 function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [], keyOf = gmailMailbox) {
-  const accountConfirmed = hasConfirmedGmailAccount(gmail);
-  const eligible = accountConfirmed ?
-    gmail.observations.filter(row => row.direction !== 'unknown' && row.timestamp !== null && row.from !== null) : [];
+  const eligible = eligibleGmailRows(gmail);
   const sent = eligible.filter(row => row.direction === 'sent');
-  const owner = new Set([...(accountConfirmed && gmail.account !== null ? [gmail.account] : []), ...ownerAddresses,
-    ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
+  const owner = new Set([...(hasConfirmedGmailAccount(gmail) && gmail.account !== null ? [gmail.account] : []), ...ownerAddresses,
+    ...sent.map(row => row.from)]);
   const participants = gmailParticipants(owner, keyOf);
   const { isOwner, roster } = participants;
   const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !isOwner(a)));
@@ -404,7 +408,6 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [],
     .map(keyOf));
   const threads = new Map<string, { key: string; people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
-    if (row.timestamp === null || row.from === null) continue;
     const { visible, count } = roster(row);
     const direct = count === 1;
     const others = direct ? resolve.direct(row, visible) : [...new Set(visible.map(address => resolve.shared(row, address)))].sort();
@@ -424,4 +427,4 @@ export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddre
   reviewAccountKey,
   messagesPersonName, messagesRosterKey, hasOwnerPhone, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople, gmailDirectLookup,
-  gmailParticipants, gmailMailboxKey, gmailMailboxConflicts };
+  gmailParticipants, gmailMailboxKey, gmailMailboxConflicts, eligibleGmailRows };

@@ -6,9 +6,10 @@ import { fakeGmail } from '../dev/fake-gwscli.ts';
 import { tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { loadContactImport } from '../model/contact-import.ts';
 import { retrieveGmailMetadata } from './gmail-gwscli.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
-import { readGmailSnapshots } from './gmail-snapshots.ts';
+import { mergeGmailSources, readGmailSnapshots } from './gmail-snapshots.ts';
 import { importGmailTakeout } from './gmail-takeout.ts';
 
 const owner = 'owner@example.invalid';
@@ -89,6 +90,18 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
   assert.deepEqual(matched.bcc, ['bee@example.invalid']);
   assert.deepEqual(matched.cc, ['cy@example.invalid']);
   assert.equal(gmailAddressNames(gmail, null).get('bee@example.invalid')?.name, 'Bee Fixture');
+  const original = readGmailMetadata(takeout.snapshot, 'private');
+  const [row] = original.observations;
+  for (const nativeProvenance of [undefined, original.nativeProvenance]) {
+    const partial = mergeGmailSources([{ ...original, retrievedAt: '2020-12-01T00:00:00.000Z' }, {
+      ...original, inputDigest: 'partial-fixture', retrievedAt: '2020-12-02T00:00:00.000Z',
+      nativeProvenance, observations: [{ ...row, direction: 'unknown', from: null, to: [], cc: [],
+        timestamp: '2020-12-02T09:14:02.000Z', bcc: ['bee@example.invalid'] }]
+    }]).observations.find(message => message.providerMessageId === row.providerMessageId);
+    assert.ok(partial);
+    assert.deepEqual([partial.timestamp, partial.direction, partial.from, partial.to, partial.cc, partial.bcc],
+      [row.timestamp, row.direction, row.from, row.to, row.cc, ['bee@example.invalid']]);
+  }
   const input = path.join(folder, 'contacts.csv'), output = fs.mkdtempSync(path.join(folder, 'build-'));
   fs.writeFileSync(input, 'Name,E-mail 1 - Value\nZed Fixture,zed@example.invalid\n');
   importContactCSV({ input, output, timeZone: 'UTC', gmailFile: [file, takeout.snapshot] });
@@ -105,6 +118,65 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
   fs.writeFileSync(raw, first.replace('X-GM-THRID: 9007199254740995', 'X-GM-THRID: 9007199254740997'));
   const conflict = await importGmailTakeout(raw, fs.mkdtempSync(path.join(folder, 'conflict-')), owner);
   assert.throws(() => readGmailSnapshots([file, conflict.snapshot], 'private'), { code: 'snapshot_conflict' });
+});
+
+test('overlapping Takeout ZIP members retain the eligible copy date and attribution', async t => {
+  const folder = tempFolder(t, 'takeout-overlap-'), zip = path.join(folder, 'mail.zip');
+  const partial = [envelope, 'X-GM-MSGID: 9007199254740993', 'X-GM-THRID: 9007199254740995',
+    'Date: Fri, 2 Oct 2020 09:14:02 +0000', '', 'body', ''].join('\n');
+  fs.writeFileSync(zip, fixtureZip([{ name: 'Takeout/Mail/One.mbox', data: first },
+    { name: 'Takeout/Mail/Two.mbox', data: partial }]));
+  const { snapshot } = await importGmailTakeout(zip, fs.mkdtempSync(path.join(folder, 'out-')), owner);
+  const { observations, nativeProvenance } = readGmailMetadata(snapshot, 'private');
+  assert.equal(nativeProvenance.duplicateProviderIdsCollapsed, 1);
+  assert.equal(observations.length, 1);
+  const [row] = observations;
+  assert.deepEqual([row.timestamp, row.direction, row.from, row.to],
+    ['2020-11-02T09:14:02.000Z', 'received', 'joe@example.invalid', [owner, 'ada@example.invalid']]);
+});
+
+test('separate Takeout copies keep eligible attribution and still count a later unknown copy as read coverage', async t => {
+  const folder = tempFolder(t, 'takeout-later-unknown-');
+  const later = [envelope, 'X-GM-MSGID: 9007199254740993', 'X-GM-THRID: 9007199254740995',
+    'Date: Wed, 2 Dec 2020 09:14:02 +0000', 'Cc: bee@example.invalid', '', 'body', ''].join('\n');
+  const snapshots: string[] = [];
+  for (const [name, data] of [['eligible', first], ['unknown', later]]) {
+    const raw = path.join(folder, `${name}.mbox`);
+    fs.writeFileSync(raw, data);
+    snapshots.push((await importGmailTakeout(raw, fs.mkdtempSync(path.join(folder, `${name}-`)), owner)).snapshot);
+  }
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+  for (const gmailFile of [snapshots, [...snapshots].reverse()]) {
+    const [row] = mergeGmailSources(gmailFile.map(file => readGmailMetadata(file, 'private'))).observations;
+    assert.deepEqual([row.timestamp, row.direction, row.cc], ['2020-11-02T09:14:02.000Z', 'received', ['cy@example.invalid']]);
+    const output = fs.mkdtempSync(path.join(folder, 'build-'));
+    importContactCSV({ input, output, timeZone: 'UTC', gmailFile });
+    const manifest = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+    assert.equal(manifest.gmail.coverageComparison.merged.latestActivity, '2020-12-02T09:14:02.000Z');
+  }
+});
+
+test('one Takeout ZIP with a later unknown copy keeps its read date as coverage and rebuilds against its floor', async t => {
+  const folder = tempFolder(t, 'takeout-in-file-later-'), zip = path.join(folder, 'mail.zip');
+  const later = [envelope, 'X-GM-MSGID: 9007199254740993', 'X-GM-THRID: 9007199254740995',
+    'Date: Wed, 2 Dec 2020 09:14:02 +0000', 'Cc: bee@example.invalid', '', 'body', ''].join('\n');
+  fs.writeFileSync(zip, fixtureZip([{ name: 'Takeout/Mail/One.mbox', data: first },
+    { name: 'Takeout/Mail/Two.mbox', data: later }]));
+  const { snapshot } = await importGmailTakeout(zip, fs.mkdtempSync(path.join(folder, 'out-')), owner);
+  const [row] = readGmailMetadata(snapshot, 'private').observations;
+  assert.deepEqual([row.timestamp, row.direction, row.cc], ['2020-11-02T09:14:02.000Z', 'received', ['cy@example.invalid']]);
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+  const output = fs.mkdtempSync(path.join(folder, 'build-'));
+  importContactCSV({ input, output, timeZone: 'UTC', gmailFile: [snapshot] });
+  const manifestFile = path.join(output, 'preview', 'contact-import.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  // An earlier build kept the December copy, so the saved floor's latest read date is December.
+  assert.equal(manifest.gmail.coverageComparison.merged.latestActivity, '2020-12-02T09:14:02.000Z');
+  const rebuilt = loadContactImport({ input, output: fs.mkdtempSync(path.join(folder, 'rebuild-')), timeZone: 'UTC',
+    gmailFile: [snapshot], gmailPreviousFile: manifestFile });
+  assert.deepEqual(rebuilt.gmailComparison.previous, rebuilt.gmailComparison.merged);
 });
 
 test('does not publish a damaged or truncated Takeout input', async t => {

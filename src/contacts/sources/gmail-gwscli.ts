@@ -6,7 +6,7 @@ import { CollectionError, array, object, text, instant, requireValue, hash, isDi
 import { emailKey } from '../core/identity.ts';
 import type { Notice } from '../core/gwscli-notice.ts';
 import { readGwscli } from '../core/gwscli-read.ts';
-import type { GmailRow, GmailSource, GmailNativeExclusion, GmailNativeProvenance } from './gmail-metadata.ts';
+import { withHistoricalRows, type GmailRow, type GmailSource, type GmailNativeExclusion, type GmailNativeProvenance } from './gmail-metadata.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { readGmailSnapshots } from './gmail-snapshots.ts';
 
@@ -770,7 +770,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   const folder = path.dirname(path.resolve(file));
   verifySearchResponses(saved, folder, dataClass);
   const threads = array(value.threads, 'Gmail threads');
-  const observations = new Map<string, GmailRow>(), exclusions: GmailNativeExclusion[] = [];
+  const observations = new Map<string, GmailRow>(), historical = new Map<string, GmailRow>(), exclusions: GmailNativeExclusion[] = [];
   let duplicates = 0, undated = 0, futureDated = 0, droppedAddresses = 0, droppedNames = 0, unread = 0;
   const address = (raw: unknown) => {
     const key = typeof raw === 'string' && raw.length <= 320 ? emailKey(raw) : null;
@@ -834,8 +834,19 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
         ...(message.bccRecipients !== undefined ? { bcc } : {}), providerMessageId: id, providerThreadId: threadId,
         providerHistoryId: historyId, internalDate, labelIds, directionEvidence: evidence === null ? [] : [evidence],
         ...(names.size ? { headerNames: [...names.values()] } : {}), headerNameSource: GWSCLI_NAME_PROVENANCE };
-      if (observations.has(id)) { duplicates++; continue; }
-      observations.set(id, row);
+      const previous = observations.get(id);
+      if (!previous) { observations.set(id, row); continue; }
+      duplicates++;
+      if (!historical.has(id)) historical.set(id, previous);
+      const hasAttribution = (copy: GmailRow) => copy.direction !== 'unknown' && copy.from !== null && copy.timestamp !== null;
+      const preferred = !hasAttribution(previous) && hasAttribution(row) ? row : previous;
+      const merged = { ...preferred };
+      if (previous.bcc || row.bcc) merged.bcc = [...new Set([...(previous.bcc ?? []), ...(row.bcc ?? [])])];
+      const retained = new Set([merged.from, ...merged.to, ...merged.cc, ...(merged.bcc ?? [])]);
+      const mergedNames = new Map([...(previous.headerNames ?? []), ...(row.headerNames ?? [])]
+        .filter(name => retained.has(name.address)).map(name => [`${name.address}\0${name.name}`, name]));
+      if (mergedNames.size) merged.headerNames = [...mergedNames.values()];
+      observations.set(id, merged);
     }
   }
   requireValue(observations.size <= 50000, 'gwscli Gmail metadata exceeds its bounded run.');
@@ -862,7 +873,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf: null,
     coverage: { start: iso(start), end: iso(end), completeness: 'partial',
       basis: 'Official gwscli metadata-only thread reads for the approved Gmail search window' },
-    observations: [...observations.values()], nativeProvenance, originalBytes, inputDigest,
+    observations: withHistoricalRows(observations, historical), nativeProvenance, originalBytes, inputDigest,
     ...(isDigest(value.seedDigest) ? { gwscliSeedDigest: value.seedDigest } : {}) };
 }
 

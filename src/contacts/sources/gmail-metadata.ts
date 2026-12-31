@@ -53,7 +53,19 @@ export const GMAIL_TAKEOUT_MAX_BYTES = 64 * 1024 * 1024;
 export const GMAIL_TAKEOUT_MAX_MESSAGES = 250000;
 export const GMAIL_TAKEOUT_MAX_HEADER = 64 * 1024;
 
-function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+// A copy with known direction, sender and date owns the attribution of a message whose other copy has unknown direction,
+// whichever copy is newer.
+function knownGmailAttribution(older: GmailRow, newer: GmailRow) {
+  const attributed = (row: GmailRow) => row.direction !== 'unknown' && row.from !== null && row.timestamp !== null;
+  const known = newer.direction === 'unknown' && attributed(older) ? older :
+    older.direction === 'unknown' && attributed(newer) ? newer : null;
+  if (!known) return {};
+  const { direction, from, to, cc, timestamp, internalDate, directionEvidence } = known;
+  return { direction, from, to, cc, timestamp, internalDate, directionEvidence,
+    providerThreadId: older.providerThreadId ?? newer.providerThreadId };
+}
+
+function mergeTakeoutGmailCopies(older: GmailRow, newer: GmailRow): GmailRow {
   requireValue(!older.providerThreadId || !newer.providerThreadId || older.providerThreadId === newer.providerThreadId,
     'Matching Gmail message IDs disagree on their thread; check the saved Takeout and Gmail copies.', 'snapshot_conflict');
   const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
@@ -79,6 +91,23 @@ function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
     ...(names.size ? { headerNames: [...names.values()] } : {}),
     ...(older.internalDate !== undefined ? { internalDate: newer.internalDate ?? older.internalDate } : {}),
     ...(older.providerHistoryId !== undefined ? { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}) };
+}
+
+// Older builds deduplicated a file's repeated message IDs without the attribution guard. Verified coverage replay
+// reads that projection; it is keyed by the observations array so it never reaches activity or saved output.
+const historicalRows = new WeakMap<readonly GmailRow[], GmailRow[]>();
+function historicalGmailRows(source: GmailSource): GmailRow[] {
+  return historicalRows.get(source.observations) ?? source.observations;
+}
+function withHistoricalRows(observations: Map<string, GmailRow>, historical: Map<string, GmailRow>) {
+  const rows = [...observations.values()];
+  if (historical.size) historicalRows.set(rows, [...observations.keys()].map(id => historical.get(id) ?? observations.get(id)!));
+  return rows;
+}
+
+// Activity merges keep known attribution; historical coverage replay uses the unguarded copy merge.
+function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+  return { ...mergeTakeoutGmailCopies(older, newer), ...knownGmailAttribution(older, newer) };
 }
 
 function parseGmailMailboxes(value: string, malformed?: () => void): { address: string; name: string | null }[] {
@@ -296,6 +325,10 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   const messages = array(value.messages, 'native Gmail messages');
   requireValue(messages.length <= (takeout ? GMAIL_TAKEOUT_MAX_MESSAGES : 5000), 'Native Gmail metadata exceeds its bounded run.');
   const observations = new Map<string, GmailRow>();
+  // Recipient headers from known-direction copies; unknown copies can't add recipients once one exists.
+  const attributedHeaders = new Map<string, GmailNativeHeader[]>();
+  const attributed = (row: GmailRow) => row.direction !== 'unknown';
+  const historical = new Map<string, GmailRow>();
   let duplicateProviderIdsCollapsed = 0;
   const hasValue = (field: unknown) =>
     field !== undefined && field !== null && (!Array.isArray(field) || field.length > 0);
@@ -395,9 +428,14 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       ...(selected.has('payload.headers') ? { nativeHeaders, ...(headerNames.length ? { headerNames } : {}) } : {}),
       directionEvidence: directionEvidence === null ? [] : [directionEvidence] };
     const previous = observations.get(id);
-    if (!previous) { observations.set(id, row); continue; }
+    if (!previous) {
+      observations.set(id, row);
+      if (!takeout && attributed(row)) attributedHeaders.set(id, nativeHeaders);
+      continue;
+    }
     if (takeout) {
       duplicateProviderIdsCollapsed++;
+      historical.set(id, mergeTakeoutGmailCopies(historical.get(id) ?? previous, row));
       observations.set(id, mergeTakeoutGmailRows(previous, row));
       continue;
     }
@@ -423,6 +461,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       }
     }
     duplicateProviderIdsCollapsed++;
+    const original = { ...previous };
     if (selected.has('historyId')) previous.providerHistoryId ??= historyId;
     if (selected.has('internalDate')) previous.internalDate ??= internalDate;
     previous.timestamp ??= timestamp;
@@ -436,14 +475,34 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
         .flatMap(header => parseMailboxes(header.value)))];
       requireValue(mergedSenders.length <= 1, 'Repeated Gmail provider IDs contain conflicting sender headers.');
       previous.from = mergedSenders[0] ?? null;
-      previous.to = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'to')
+      if (attributed(row)) attributedHeaders.set(id, [...(attributedHeaders.get(id) ?? []), ...nativeHeaders]);
+      const recipientHeaders = attributedHeaders.get(id) ?? previous.nativeHeaders ?? [];
+      previous.to = [...new Set(recipientHeaders.filter(header => header.name.toLowerCase() === 'to')
         .flatMap(header => parseMailboxes(header.value)))];
-      previous.cc = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'cc')
+      previous.cc = [...new Set(recipientHeaders.filter(header => header.name.toLowerCase() === 'cc')
         .flatMap(header => parseMailboxes(header.value)))];
       if (row.bcc) previous.bcc = row.bcc;
       const mergedNames = mailboxNames(previous.nativeHeaders ?? []);
       if (mergedNames.length) previous.headerNames = mergedNames; else delete previous.headerNames;
     }
+    // The pre-guard merge chain, kept separately: the union of every copy's recipients, first-seen date and direction.
+    const past = { ...(historical.get(id) ?? original) };
+    if (selected.has('historyId')) past.providerHistoryId ??= historyId;
+    if (selected.has('internalDate')) past.internalDate ??= internalDate;
+    past.timestamp ??= timestamp;
+    if (past.direction === 'unknown') past.direction = direction;
+    past.directionEvidence = [...new Set([...(past.directionEvidence ?? []), ...(row.directionEvidence ?? [])])];
+    if (selected.has('labelIds')) past.labelIds = [...new Set([...(past.labelIds ?? []), ...labelIds])];
+    if (selected.has('payload.headers')) {
+      past.nativeHeaders = previous.nativeHeaders;
+      const recipients = (name: string) => [...new Set((past.nativeHeaders ?? [])
+        .filter(header => header.name.toLowerCase() === name).flatMap(header => parseMailboxes(header.value)))];
+      Object.assign(past, { from: previous.from, to: recipients('to'), cc: recipients('cc') });
+      if (row.bcc) past.bcc = row.bcc;
+      if (previous.headerNames) past.headerNames = previous.headerNames; else delete past.headerNames;
+    }
+    historical.set(id, past);
+    Object.assign(previous, knownGmailAttribution(original, row));
   }
   if ([...observations.values()].some(row => row.timestamp === null)) {
     gaps.push('One or more messages lack a selected Date header; sent time remains unknown and internalDate is not used as a substitute.');
@@ -467,7 +526,8 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       cursors: cursors as string[] }, exclusions, duplicateProviderIdsCollapsed, gaps: gaps.map(gap => text(gap, 'Gmail coverage gap')),
       ...(takeout ? { connector: GMAIL_TAKEOUT_CONNECTOR } : {}) };
   return { account: sourceAccount, accountEvidence, retrievedAt, asOf,
-    coverage: { start, end, completeness, basis }, observations: [...observations.values()], nativeProvenance, originalBytes, inputDigest };
+    coverage: { start, end, completeness, basis }, observations: withHistoricalRows(observations, historical), nativeProvenance, originalBytes,
+    inputDigest };
 }
 
 // Saved Gmail header metadata (addresses, direction, time) only; subjects, bodies, snippets and attachments are rejected.
@@ -527,5 +587,5 @@ function hasConfirmedGmailAccount(source: GmailSource) {
 }
 
 export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeTakeoutGmailRows,
-  hasConfirmedGmailAccount };
+  hasConfirmedGmailAccount, knownGmailAttribution, mergeTakeoutGmailCopies, historicalGmailRows, withHistoricalRows };
 export type { GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };

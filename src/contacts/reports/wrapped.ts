@@ -4,12 +4,13 @@ import { localDate } from '../core/period.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { gmailDirectLookup, gmailMailboxKey } from '../model/connection-identity.ts';
+import { eligibleGmailRows, gmailDirectLookup, gmailMailboxKey } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphNode } from '../model/connection-types.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { LineageCounter, messageLineage } from '../links/messages-observations.ts';
 import type { Observation, Observations } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
+import { gmailMessageKey } from '../sources/gmail-snapshots.ts';
 
 // Heartbeat Wrapped: a read-only look back over one requested window of saved connection metadata. It audits coverage first,
 // then reports only deterministic counts traceable to saved records. It never reads a source, writes a source, mutates
@@ -131,17 +132,18 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
 
   // Gmail: only a message whose sole non-owner address is a direct correspondent named by a saved contact or owner-confirmed
   // person counts. Shared emails never fan out, and raw addresses or header-only names are never treated as known people.
-  const gmail = { rows: 0, inWindow: 0, outsideWindow: 0, direct: 0, shared: 0, unlinked: 0, duplicates: 0 };
+  const gmail = { rows: 0, ineligible: 0, inWindow: 0, outsideWindow: 0, direct: 0, shared: 0, unlinked: 0, duplicates: 0 };
   const savedName = (node: GraphNode) => node.naming === 'named' && !node.unmatchedAddresses?.some(address => address.source === 'gmail');
   const gmailByPerson = new Map<string, number>(), gmailByMonth = new Map<string, number>();
   if (input.gmail) {
     const seen = new Set<string>();
+    const eligible = eligibleGmailRows(input.gmail);
     const lookup = gmailDirectLookup(graph.gmailDirect?.owner ?? [], graph.fieldTrace?.chats,
-      graph.gmailDirect?.correspondents ?? new Set(), input.gmail.observations, gmailMailboxKey(graph.gmailDirect?.mailboxConflicts));
+      graph.gmailDirect?.correspondents ?? new Set(), eligible, gmailMailboxKey(graph.gmailDirect?.mailboxConflicts));
     gmail.rows = input.gmail.observations.length;
-    for (const row of input.gmail.observations) {
-      const key = row.providerMessageId ? `gmail:${row.providerMessageId}` :
-        JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? [], row.providerThreadId]);
+    gmail.ineligible = gmail.rows - eligible.length;
+    for (const row of eligible) {
+      const key = gmailMessageKey(row);
       if (seen.has(key)) { gmail.duplicates++; continue; }
       seen.add(key);
       const date = localDate(row.timestamp, timeZone);
@@ -315,9 +317,10 @@ function wrappedMarkdown(report: WrappedReport): string {
   }
   const g = coverage.gmail;
   if (g.rows) {
-    lines.push(`- Gmail: ${plural(g.rows, 'saved row')}; ${g.duplicates} identical duplicates excluded; ${g.outsideWindow} outside the window; ` +
-      `${g.direct} direct with a saved person; ${g.shared} with several recipients (never split per person); ` +
-      `${g.unlinked} with one unlinked or unnamed address (not ranked).`);
+    lines.push(`- Gmail: ${plural(g.rows, 'saved row')}; ${g.ineligible} without a confirmed mailbox, direction, date or sender; ` +
+      `${g.duplicates} duplicates excluded; ${g.outsideWindow} outside the window; ` +
+      `${g.direct} direct with a saved person; ${g.shared} shared (never split per person); ` +
+      `${g.unlinked} without a linked, named correspondent (not ranked).`);
   }
   for (const source of coverage.recencyOnly) lines.push(`- ${md(source.source)} via Muse: ${source.records} recency records (latest activity only; not counted).`);
   lines.push(`- Identity-only (not interactions): ${coverage.identityOnly.contacts} saved contacts, ` +

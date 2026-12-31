@@ -6,10 +6,12 @@ import path from 'node:path';
 import { requestedWindow, placedDate, wrappedReport } from './wrapped.ts';
 import type { WrappedReport } from './wrapped.ts';
 import type { Observation } from '../links/messages-observations.ts';
+import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
+import { mergeGmailSources } from '../sources/gmail-snapshots.ts';
 
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
 type Thread = { id: string; kind: string; idKind?: string; phones?: string[] };
@@ -132,7 +134,7 @@ test('contacts:wrapped audits a sparse saved sample and ranks only deduplicated,
   assert.deepEqual(messages.items.map(item => [item.label, item.count, item.tied]), [['Ada Fixture', 2, true], ['Bo Fixture', 2, true]]);
   assert.deepEqual(messages.items[0].evidence.months, ['2026-01', '2026-02']);
   assert.ok(messages.items.every(item => item.evidence.chats.length > 0));
-  assert.deepEqual(report.coverage.gmail, { rows: 5, inWindow: 3, outsideWindow: 1, direct: 1, shared: 1, unlinked: 1, duplicates: 1 });
+  assert.deepEqual(report.coverage.gmail, { rows: 5, ineligible: 0, inWindow: 3, outsideWindow: 1, direct: 1, shared: 1, unlinked: 1, duplicates: 1 });
   const gmail = card(report, 'gmail-direct');
   assert.deepEqual(gmail.items.map(item => [item.label, item.count, item.tied, item.evidence.months]),
     [['Ada Fixture', 1, false, ['2026-03']]]);
@@ -202,6 +204,60 @@ test('contacts:wrapped counts an equivalent repeated message once when either ca
   }
 });
 
+test('Wrapped counts eligible Gmail messages by provider ID, not headers or thread ID', t => {
+  const f = fixture(t), output = path.join(f.folder, 'out');
+  fs.mkdirSync(output);
+  const { options } = contactImportArgs(['--input', f.input, '--output', output, '--time-zone', 'UTC', '--gmail', f.gmail], [], 'Invalid fixture arguments.');
+  const imported = loadContactImport(options);
+  const [legacy, , shared, unlinked] = imported.gmail.observations;
+  const first = { ...legacy, providerMessageId: 'message-1', providerThreadId: 'thread-1' };
+  const input = { ...imported, gmail: { ...imported.gmail, observations: [
+    { ...first, direction: 'unknown' as const, timestamp: '2026-01-05T12:00:00Z' },
+    first, { ...first, providerMessageId: 'message-2' },
+    { ...first, timestamp: '2026-02-05T12:00:00Z' },
+    shared, { ...shared, direction: 'unknown' as const },
+    { ...legacy, to: ['owner@example.invalid'], timestamp: '2026-05-05T12:00:00Z' },
+    { ...legacy, to: ['bo@example.invalid'], direction: 'unknown' as const },
+    { ...legacy, to: ['bo@example.invalid'], from: null },
+    { ...legacy, timestamp: null },
+    { ...legacy, to: ['bo@example.invalid'], timestamp: '2025-05-01T12:00:00Z' }, unlinked,
+  ] } };
+  const graph = contactSnapshotGraph({ ...input, exactIdentitiesOnly: true });
+  const report = wrappedReport(input, graph, { asOf: '2026-06-01T00:00:00Z', timeZone: 'UTC' });
+  assert.deepEqual(report.window.observedMonths, ['2026-03']);
+  assert.deepEqual(report.coverage.gmail, { rows: 12, ineligible: 5, inWindow: 5, outsideWindow: 1, direct: 2, shared: 2, unlinked: 1, duplicates: 1 });
+  assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
+});
+
+test('Wrapped retains eligible attribution over an unknown Gmail copy in either order', () => {
+  const owner = 'owner@example.invalid', peer = 'ada@example.invalid', asOf = '2026-06-01T00:00:00Z';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${peer}\n`), 'synthetic', asOf);
+  const row: GmailRow = { providerMessageId: 'message-1', providerThreadId: 'thread-1', direction: 'sent',
+    from: owner, to: [peer], cc: [], timestamp: '2026-03-02T12:00:00Z' };
+  const older: GmailSource = { account: owner, inputDigest: 'older-fixture', retrievedAt: '2026-04-01T00:00:00Z',
+    coverage: { start: '2026-01-01T00:00:00Z', end: asOf, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [row] };
+  const unknown: GmailRow = { ...row, direction: 'unknown', from: null, to: [], cc: ['bee@example.invalid'], timestamp: null };
+  for (const [eligibleAt, unknownAt] of [['2026-04-01T00:00:00Z', asOf], [asOf, '2026-04-01T00:00:00Z']]) {
+    const gmail = mergeGmailSources([
+      { ...older, inputDigest: 'unknown-fixture', retrievedAt: unknownAt, observations: [unknown] },
+      { ...older, retrievedAt: eligibleAt }]);
+    const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
+    const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, timeZone: 'UTC', buildAt: asOf });
+    const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
+    assert.equal(gmail.duplicatesRemoved, 1);
+    assert.deepEqual(report.window.observedMonths, ['2026-03'], unknownAt);
+    assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 1]], unknownAt);
+  }
+
+  const supplemented = mergeGmailSources([{
+    ...older, observations: [{ ...row, to: [] }]
+  }, {
+    ...older, inputDigest: 'recipient-fixture', retrievedAt: asOf, observations: [{ ...row, timestamp: null }]
+  }]).observations[0];
+  assert.deepEqual([supplemented.timestamp, supplemented.to], [row.timestamp, [peer]]);
+});
+
 test('Wrapped counts alias replies but not mail with an additional known blind recipient', () => {
   const address = 'ada.fixture+test@googlemail.com', owner = 'owner@example.invalid', asOf = '2026-06-01T00:00:00Z';
   const otherAddress = 'ada.fixture@gmail.com';
@@ -225,7 +281,7 @@ test('Wrapped counts alias replies but not mail with an additional known blind r
   assert.ok(ada);
   for (const spelling of [address, otherAddress]) assert.equal(graph.fieldTrace?.nodes.get(`gmail|${spelling}`), ada.id);
   assert.deepEqual(directChats.map(chat => chat.members), [[ada.id]]);
-  assert.deepEqual(report.coverage.gmail, { rows: 4, inWindow: 4, outsideWindow: 0, direct: 2, shared: 2, unlinked: 0, duplicates: 0 });
+  assert.deepEqual(report.coverage.gmail, { rows: 4, ineligible: 0, inWindow: 4, outsideWindow: 0, direct: 2, shared: 2, unlinked: 0, duplicates: 0 });
   assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
   assert.doesNotMatch(JSON.stringify(report), /blind@example\.invalid/);
 });
@@ -251,7 +307,7 @@ test('Wrapped agrees with the graph on mailbox conflicts inherited from reviewed
   const graph = contactSnapshotGraph({ snapshot, gmail, observations: null, muse: [], timeZone: 'UTC', buildAt: asOf });
   const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
   assert.deepEqual(graph.chats.filter(chat => chat.platform === 'gmail').map(chat => chat.kind).sort(), ['one-to-one', 'shared-email']);
-  assert.deepEqual(report.coverage.gmail, { rows: 2, inWindow: 2, outsideWindow: 0, direct: 1, shared: 1, unlinked: 0, duplicates: 0 });
+  assert.deepEqual(report.coverage.gmail, { rows: 2, ineligible: 0, inWindow: 2, outsideWindow: 0, direct: 1, shared: 1, unlinked: 0, duplicates: 0 });
 });
 
 test('An unseen Gmail reply spelling uses a matching thread, not the order of contacted aliases', () => {
@@ -280,7 +336,7 @@ test('An unseen Gmail reply spelling uses a matching thread, not the order of co
     const activity = graph.chats.find(chat => chat.id === graph.gmailDirect?.chats.get(saved));
     assert.deepEqual([activity?.latest, activity?.members, activity?.kind], ['2026-03-03T12:00:00Z', [ada.id], 'one-to-one']);
     const report = wrappedReport({ snapshot, gmail, observations: null, muse: [], sources: [] }, graph, { asOf, timeZone: 'UTC' });
-    assert.deepEqual(report.coverage.gmail, { rows: 6, inWindow: 5, outsideWindow: 0,
+    assert.deepEqual(report.coverage.gmail, { rows: 6, ineligible: 0, inWindow: 5, outsideWindow: 0,
       direct: hasBlind ? 1 : 2, shared: hasBlind ? 1 : 0, unlinked: 3, duplicates: 1 });
     assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', hasBlind ? 1 : 2]]);
     assert.doesNotMatch(JSON.stringify(report), /blind@example\.invalid/);

@@ -142,6 +142,7 @@ matching thread first. Read long threads hiding matches beyond five messages.
 Never reread run-chain threads; reread `--saved-gmail` only for newer messages.
 Latest-first ordering can leave dates one thread stale.
 
+
 Content stops the run unsaved. Keep verbatim responses and digests in
 `gmail-gwscli-metadata.json`. Retry search twice; stop after two consecutive
 failures. Report threads by query type, contacts covered, read savings against
@@ -158,7 +159,8 @@ To correct a legacy manifest floor, pass its `contact-import.json` as
 coverage replay; published floors still apply.
 Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or
 account sender means sent; otherwise received. Exclude drafts and
-out-of-window messages; reject content.
+out-of-window messages; reject content. Within a run, prefer duplicates with
+dated, known attribution (sender and direction); retain both Bcc sets.
 
 ### Local Gmail Takeout import
 
