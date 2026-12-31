@@ -334,36 +334,37 @@ Keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, 
 ### Sheet helper
 
 `npm run contacts:sheet-helper -- install --config "<private triage-sync.json>"`
-registers a hidden per-user Task Scheduler task (sign-in start, restart on
-failure, single instance) running a supervisor that restarts the helper with
-backoff and logs to `sheet-helper.log` (1 MB rotation) in
-`%LOCALAPPDATA%\Heartbeat\sheet-helper`. `start`, `stop`, `status` (exit **0**
-running, **3** not), `uninstall` and `pair` manage it; `service.json` there
-keeps the key and pairing secret across restarts.
+registers a hidden, single-instance per-user task at sign-in. Task Scheduler
+restarts the supervisor on failure; the supervisor restarts the helper with
+backoff. `%LOCALAPPDATA%\Heartbeat\sheet-helper` holds `sheet-helper.log`
+(1 MB rotation) and `service.json` (persistent key and pairing secret).
+Commands: `start`, `stop`, `status` (**0** running, **3** stopped), `uninstall`, `pair`.
 
-At `127.0.0.1:47613`, the helper serves exact page and photo names beside
-`triageFile`. `/pair` redeems a 15-minute single-use code for an HttpOnly
-`SameSite=Lax` cookie. Top-level navigation works; other cross-site requests
-get 403. Allowed API origins (`null` or exact `allowedOrigins`) need the key.
+`127.0.0.1:47613` serves exact page/photo names beside `triageFile`.
+`/pair` trades a 15-minute single-use code for an HttpOnly `SameSite=Lax`
+cookie. Cross-site non-navigation requests get 403. API origins (`null`
+or exact `allowedOrigins`) need the key.
 
-`gwscli` runs hidden with input closed, relying on the saved
+Headless `gwscli` closes input and uses saved
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
-choice; writes requiring a prompt fail visibly. Recent saves (`GET /v1/saves`)
-can undo unchanged cells (`POST /v1/saves/undo`). Household edits
-(`GET|POST /v1/households`) write and verify names, notes, members, and
-Household (review), adding the households tab if needed.
-Adding `christian_status` requires browser approval for the fresh grid and
-batch. Card checks and command splits share one parsed tag table per preflight;
-later batches and readback use fresh reads. Writes log prior values to
+approval; prompted writes fail visibly. `GET /v1/saves` lists recent saves;
+`POST /v1/saves/undo` reverts unchanged cells.
+`GET|POST /v1/households` reads or writes and verifies names, notes, members,
+and Household (review); saves add the households tab when needed.
+Guarded and direct creation send `creationId`, `openingContact`, and `edit`.
+An identical manual retry confirms the existing household without another write.
+Changed drafts or an already-housed opening contact require conflict review.
+Checking never resends a save.
+Adding `christian_status` needs browser approval for the fresh grid and batch.
+Preflight shares a parsed tag table across card checks and splits; later batches
+and readback reread it. Writes log previous values in
 `triage-sync-receipts.jsonl`.
 
-Drafts exclude businesses. Dashboard saves through the helper are the normal
-write path; direct Sheet edits or sorts are edge cases. Before **Retry
-Sheet sync**, check unverified writes against receipts.
-Conflicts offer **Keep my draft** or **Use Sheet value**.
-Private config:
+Drafts exclude businesses. Normally save through the dashboard helper.
+Check receipts for unverified writes before **Retry Sheet sync**. Conflicts:
+**Keep my draft** or **Use Sheet value**. Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
-Off PATH? Set an absolute `cli.executable`.
+Set absolute `cli.executable` if off PATH.
 
 #### Owner edits
 
