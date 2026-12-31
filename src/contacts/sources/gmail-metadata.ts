@@ -526,6 +526,6 @@ function hasConfirmedGmailAccount(source: GmailSource) {
     (source.accountEvidence === undefined && source.nativeProvenance === undefined));
 }
 
-export { readGmailMetadata, readGmailNames, gmailAddressNames, parseGmailMailboxes, mergeTakeoutGmailRows,
+export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeTakeoutGmailRows,
   hasConfirmedGmailAccount };
 export type { GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };

@@ -239,19 +239,26 @@ const plannedWidth = (plan: ReturnType<typeof planFriendshipTags>) =>
   Math.max(plan.columnIndex ?? -1, plan.christianStatus?.columnIndex ?? -1) + 1;
 
 // Only header cells of the two triage columns and their planned cells may ever be written.
-function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number, gridWidth: number, gridHeight: number) {
+function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number, gridWidth: number) {
   const prefix = `'${config.selectedTab.replace(/'/g, "''")}'!`;
   const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`];
   const width = plannedWidth(plan);
   if (width > gridWidth)
     args.push(`--requests=${JSON.stringify({ appendDimension: { sheetId, dimension: 'COLUMNS', length: width - gridWidth } })}`);
-  const add = (range: string, value: unknown, columnIndex: number, header: boolean) => {
+  const add = (range: string, value: unknown, columnIndex: number, header: boolean, checkbox = false) => {
     const match = range.startsWith(prefix) ? /^([A-Z]+)([1-9]\d*)$/.exec(range.slice(prefix.length)) : null;
     requireValue(match !== null && match[1] === columnName(columnIndex) && (match[2] === '1') === header &&
       Number(match[2]) <= config.range.rows && columnIndex < config.range.columns &&
       (typeof value === 'string' || typeof value === 'boolean'),
       'A planned write left the triage columns.', 'unsafe_write');
     const start = { sheetId, rowIndex: Number(match[2]) - 1, columnIndex };
+    // As in readable migration, keep checkbox ranges bounded: validation can fill blanks with FALSE.
+    if (checkbox && typeof value === 'boolean')
+      args.push(`--requests=${JSON.stringify({ setDataValidation: {
+        range: { sheetId, startRowIndex: start.rowIndex, endRowIndex: start.rowIndex + 1,
+          startColumnIndex: columnIndex, endColumnIndex: columnIndex + 1 },
+        rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
+      } })}`);
     const userEnteredValue = typeof value === 'boolean' ? { boolValue: value } : { stringValue: value };
     args.push(`--requests=${JSON.stringify({ updateCells: { start, fields: 'userEnteredValue',
       rows: [{ values: [value === '' ? {} : { userEnteredValue }] }] } })}`);
@@ -262,16 +269,9 @@ function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConf
   }
   const status = plan.christianStatus;
   if (status) {
-    if (status.header.expected === '') {
-      add(status.header.range, status.header.value, status.columnIndex, true);
-      if (readableSheet(plan.headerRow.expected))
-        args.push(`--requests=${JSON.stringify({ setDataValidation: {
-          range: { sheetId, startRowIndex: 1, endRowIndex: gridHeight,
-            startColumnIndex: status.columnIndex, endColumnIndex: status.columnIndex + 1 },
-          rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
-        } })}`);
-    }
-    for (const update of status.updates) add(update.range, update.value, status.columnIndex, false);
+    if (status.header.expected === '') add(status.header.range, status.header.value, status.columnIndex, true);
+    const checkbox = readableSheet(plan.headerRow.expected);
+    for (const update of status.updates) add(update.range, update.value, status.columnIndex, false, checkbox);
   }
   return args;
 }
@@ -362,7 +362,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const write = dependencies.write ?? ((args: string[]) => writeGwscli(executable, args));
   const origins = new Set(['null', ...(config.allowedOrigins ?? [])]);
   const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
-  const edits = dependencies.edits ?? (config.editStoreFile ? openEditStore(config.editStoreFile) : null);
+  let edits = dependencies.edits ?? null;
+  let listenerGeneration = 0;
   const mergeLog = openMergeLog(config.receiptFile, config.spreadsheetId, config.selectedTab);
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
@@ -570,7 +571,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     let plan = planner.plan(draft(plannable));
     if (plannedWidth(plan) > config.range.columns)
       return notWritten('Widen the configured Sheet range to make room for the new column, then restart the helper. Nothing was written.');
-    let args = writeArgs(plan, config, sheetId, width, height);
+    let args = writeArgs(plan, config, sheetId, width);
     // Include Windows argv quoting overhead; leave room below the OS command line limit.
     const fits = (argv: string[]) => [executable, ...argv].reduce((length, arg) =>
       length + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').length + 3, 0) < COMMAND_LINE_LIMIT;
@@ -579,7 +580,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', notWritten: true, message: 'Queued for the next Sheet batch.' });
       }
       plan = planner.plan(draft(plannable));
-      args = writeArgs(plan, config, sheetId, width, height);
+      args = writeArgs(plan, config, sheetId, width);
     }
     if (!fits(args))
       return notWritten('This draft exceeds the Sheet helper command limit; shorten its tags before retrying.');
@@ -918,11 +919,14 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const plan = planHousehold(edit, values, table, { newId,
       newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows, openingContact: form?.openingContact });
     if (plan.kind === 'conflict')
-      return { state: 'conflict', notWritten: true, message: plan.message, household: plan.current && shown(plan.current) };
+      return { state: 'conflict', notWritten: true, message: plan.message, household: plan.current && shown(plan.current),
+        ...(plan.moves ? { moves: plan.moves } : {}), ...(plan.unassigned?.length ? { unassigned: plan.unassigned } : {}) };
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', household: plan.household };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', household: null };
     const sheetIds = { selected: sheetId, households: plan.addSheet?.sheetId ?? table?.sheetId };
-    const { applied, declined, selected, table: after } = await writeAndRead(plan.cells, sheetIds, plan.addSheet, cell => cell.written);
+    const { applied, moved, declined, selected, table: after } = await writeAndRead(plan.cells, sheetIds, plan.addSheet,
+      cell => cell.written, undefined, false, read => undoMoved(plan.cells, cell => cell.written, read));
+    if (moved) return { state: 'conflict', message: 'Sheet rows or columns moved during the save. Check the Sheet before retrying.' };
     const saved = readHouseholds(after ?? { sheetId: null, values: [] }, selected).get(plan.householdId);
     if (!applied || !saved || !sameHousehold(saved, plan.desired))
       return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
@@ -1204,26 +1208,30 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     // Owner edits are made only on the helper's own pages, never by another origin.
     if (url.pathname === EDIT_STORE_PATH || url.pathname === EDIT_STORE_IMPORT_PATH) {
       if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
-      if (!edits) { send(404, { error: 'not_found' }); return; }
+      const store = edits;
+      if (!store) { send(404, { error: 'not_found' }); return; }
       if (req.method === 'GET' && url.pathname === EDIT_STORE_PATH) {
         const since = url.searchParams.get('since');
         send(200, { kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION,
-          ...(since === null ? edits.snapshot() : edits.since(Number(since))) });
+          ...(since === null ? store.snapshot() : store.since(Number(since))) });
         return;
       }
       if (req.method !== 'POST') { send(404, { error: 'not_found' }); return; }
       const importing = url.pathname === EDIT_STORE_IMPORT_PATH;
+      const generation = listenerGeneration;
       readBody(importing ? EDIT_STORE_MAX_IMPORT_BYTES : 2 * EDIT_STORE_MAX_VALUE_BYTES + 4096, body => {
+        // A closing listener can release its port and restart before old request bodies finish.
+        if (!server.listening || generation !== listenerGeneration) { send(503, { error: 'edit_failed' }); return; }
         try {
           const value = body as Record<string, unknown>;
           requireValue(value !== null && typeof value === 'object', 'Invalid edit.', 'invalid_changes');
           if (importing) {
-            const result = edits.import(value.source, value.entries, value.requireComplete === undefined ? true : value.requireComplete);
+            const result = store.import(value.source, value.entries, value.requireComplete === undefined ? true : value.requireComplete);
             // Older pages cannot handle partial results. A failed response keeps their browser storage intact.
             send(value.requireComplete === undefined && result.skipped ? 409 : 200, result);
             return;
           }
-          const result = edits.write(value.key, value.value, value.expected);
+          const result = store.write(value.key, value.value, value.expected);
           send(result.ok ? 200 : 409, result);
         } catch (error) {
           const code = errorCode(error);
@@ -1332,9 +1340,30 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   return {
     token, mode, server, check, sync: (body: unknown) => serial(() => sync(body)),
     listen: () => new Promise<number>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(dependencies.port ?? TRIAGE_SYNC_PORT, '127.0.0.1', () =>
-        resolve((server.address() as { port: number }).port));
+      const onError = (error: Error) => {
+        server.off('listening', onListening);
+        reject(error);
+      };
+      const onListening = () => {
+        server.off('error', onError);
+        listenerGeneration++;
+        try {
+          // The fixed loopback listener owns the journal; compact only after winning the bind.
+          if (!dependencies.edits && config.editStoreFile) edits = openEditStore(config.editStoreFile);
+        } catch (error) {
+          server.close(() => reject(error));
+          return;
+        }
+        resolve((server.address() as { port: number }).port);
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      try { server.listen(dependencies.port ?? TRIAGE_SYNC_PORT, '127.0.0.1'); }
+      catch (error) {
+        server.off('error', onError);
+        server.off('listening', onListening);
+        reject(error);
+      }
     }),
     close: () => new Promise<void>(resolve => server.close(() => resolve()))
   };
@@ -1359,8 +1388,9 @@ export function main() {
     helper.check();
     try { await helper.listen(); }
     catch (error) {
-      throw new CollectionError('port_in_use', errorCode(error) === 'EADDRINUSE' ?
-        `Port ${TRIAGE_SYNC_PORT} is in use; another triage sync helper may already be running.` : 'The helper could not listen.');
+      if (errorCode(error) !== 'EADDRINUSE') throw error;
+      throw new CollectionError('port_in_use',
+        `Port ${TRIAGE_SYNC_PORT} is in use; another triage sync helper may already be running.`);
     }
     if (service) process.stdout.write(`${new Date().toISOString()} Heartbeat Sheet helper is running at ` +
       `http://127.0.0.1:${TRIAGE_SYNC_PORT}/ (${helper.mode === 'single-writer' ? 'saves to the Sheet' : 'Sheet writes off'}).\n`);

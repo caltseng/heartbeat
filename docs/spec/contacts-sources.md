@@ -149,16 +149,16 @@ both plans, and remaining runs. Separately approve `--seed-from` with an
 empty sibling and digest-verified predecessors. Exit 2 lists unfinished work.
 Never retry `omittedContent`, even via Takeout.
 
-Repeat `--gmail` for ledgers or their parent. Deduplicate across confirmed
-copies by message ID. Unconfirmed originals and dates remain evidence only:
-they neither deduplicate a lone confirmed copy nor enable Connections naming.
-Threads, names, and recency cannot regress without `--gmail-remove`.
-To correct an inflated legacy manifest floor, pass the prior `contact-import.json`
-as `--gmail-previous` and include its original inputs. Migration requires matching
-digests and coverage replay. Published floors still apply.
+Repeat `--gmail` for ledgers or their parent. Merge confirmed copies by message
+ID; conflicting facts fail. Unconfirmed originals and dates are evidence only:
+no deduplication within a lone confirmed copy or Connections naming.
+Threads, names and recency cannot regress without `--gmail-remove`.
+To correct a legacy manifest floor, pass its `contact-import.json` as
+`--gmail-previous` with the original inputs. Require matching digests and
+coverage replay; published floors still apply.
 Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or
-account sender means sent; otherwise received. Exclude drafts, out-of-window
-messages, and content.
+account sender means sent; otherwise received. Exclude drafts and
+out-of-window messages; reject content.
 
 ### Local Gmail Takeout import
 
