@@ -43,8 +43,9 @@ invalid instants fail.
 
 **People** filters by source/tag, sorts by recency/name and omits blank
 households. **Activity** groups one-to-one contact separately, by month/source.
-Gmail includes known correspondents' replies; SQLite uses selected snapshots and
-latest reviewed day. Distinguish inferred Messages dates from Muse timestamps.
+Gmail matches replies by address, then by mailbox using visible thread evidence
+or unique spelling. Extra Bcc recipients make mail shared without appearing.
+SQLite uses selected snapshots and reviewed dates. Muse provides timestamps.
 
 ## Selected Sheet identity source
 
@@ -359,11 +360,10 @@ apart from pauses by exact reviewed ID. Export pending exclusions from their pre
 
 ## Gmail people and header names
 
-`--gmail` shows only sent-to, non-owner recipients. One recipient is direct.
-Unnamed addresses take their [Google name](contacts-sources.md#gmail-names) after
-Contacts names, for the [guarded full-name rule](contacts-identity-review.md)
-only; otherwise pages mark the address **No name yet**. Unnamed role or bulk
-senders are `automated` businesses.
+`--gmail` shows non-owner To/Cc correspondents. One distinct mailbox is direct;
+conflicting provider contacts stay separate. [Guarded full-name matching](contacts-identity-review.md)
+prefers Contacts names to [Google names](contacts-sources.md#gmail-names).
+Unnamed addresses show **No name yet**; role or bulk senders are `automated`.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

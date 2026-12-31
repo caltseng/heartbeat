@@ -110,6 +110,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
       if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
       const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
       copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
+        ...(row.bcc || older.bcc ? { bcc: [...new Set([...(older.bcc ?? []), ...(row.bcc ?? [])])] } : {}),
         ...(row.internalDate !== undefined || older.internalDate !== undefined ? { internalDate: row.internalDate ?? older.internalDate } : {}),
         direction: row.direction === 'unknown' ? older.direction : row.direction,
         ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
