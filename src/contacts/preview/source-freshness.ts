@@ -125,6 +125,7 @@ function sourceCards(sources: FreshnessSource[]): SourceCard[] {
 }
 
 const GUIDE_URL = 'https://github.com/caltseng/heartbeat/blob/main/docs/import-data.md';
+const APPROVAL_URL = 'https://github.com/caltseng/heartbeat/blob/main/docs/privacy.md#standing-owner-approval-for-routine-bounded-runs';
 
 function sourceDetails(source: FreshnessSource, builtAt: string, zone: string, note?: string): string {
   const saved = (stamp: string | null) => validTime(stamp) ?
@@ -191,7 +192,7 @@ function importSourceSection(sources: FreshnessSource[], builtAt: string, timeZo
 ${saved.length ? grid(saved) : `<div class="panel"><p class="ui-empty">${icon('db')}No saved sources yet. Choose a source below to get started.</p></div>`}
 ${missing.length ? `<details class="panel source-more"><summary class="ui-disclosure">Sources you can add</summary>${grid(missing)}</details>` : ''}
 <details class="panel source-more"><summary class="ui-disclosure">Import guide</summary>
-<p>${escape(IMPORT_INTRO)} <a class="ui-link" href="${GUIDE_URL}">Read the full import guide</a>.</p></details>
+<p>${escape(IMPORT_INTRO)} See the <a class="ui-link" href="${APPROVAL_URL}">standing approval limits</a> or <a class="ui-link" href="${GUIDE_URL}">read the full import guide</a>.</p></details>
 </section>`;
 }
 
