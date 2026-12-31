@@ -7,6 +7,7 @@ import { canonical, decodeJSON, errorCode, hash, hashJSON, instant, isDigest, js
 import { readProfilePhotos } from '../links/link-files.ts';
 import { readClosePortraitAssets } from '../sources/close-portrait-assets.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
+import { requireGmailCoverageFloors } from '../sources/gmail-snapshots.ts';
 import { groupTagData } from './group-tag-panel.ts';
 import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloors } from './private-refresh-config.ts';
 import { museExportFiles } from './muse-refresh.ts';
@@ -134,6 +135,20 @@ export function savedRefreshBuild(configFile: string) {
   return { saved, inputDigest };
 }
 
+export function loadPairedContactImport(load: typeof loadWithReviewEdits, options: Parameters<typeof loadWithReviewEdits>[0],
+  buildAt: string) {
+  const { gmailPublishedFiles = [] } = options;
+  const loaded = load({ ...options, gmailPreviousFile: options.gmailPreviousFile ?? gmailPublishedFiles[0] }, buildAt);
+  if (gmailPublishedFiles.length) {
+    const { gmail, gmailComparison } = loaded.imported;
+    requireValue(gmail === null || gmailComparison?.merged,
+      'The checkout does not report comparable Gmail coverage.', 'paired_gmail_coverage_incompatible');
+    // Older loaders only enforce gmailPreviousFile; check their actual merged result against every target.
+    requireGmailCoverageFloors(gmailComparison?.merged ?? null, gmailPublishedFiles, options.gmailRemovals);
+  }
+  return loaded;
+}
+
 export function pairedReadableBuild(baselineRoot: string, baseline: string, candidate: string, configFile: string, trialFolder: string) {
   requireValue(path.isAbsolute(baselineRoot) && baseline !== candidate, 'Choose separate exact baseline and candidate checkouts.');
   assertCheckout(baselineRoot, baseline);
@@ -158,10 +173,7 @@ export function pairedReadableBuild(baselineRoot: string, baseline: string, cand
       { loadWithReviewEdits: typeof loadWithReviewEdits };
     const { prepareContactPreview: prepare } = require(path.join(root, 'src', 'contacts', 'preview', 'contact-csv.ts')) as
       { prepareContactPreview: typeof prepareContactPreview };
-    const gmailPreviousFile = options.gmailPreviousFile ?? options.gmailPublishedFiles[0];
-    const buildOptions = { ...options, gmailPreviousFile, sheetFile, output,
-      gmailAdditionalBaselineFiles: options.gmailPublishedFiles.filter(file => file !== gmailPreviousFile) };
-    const { imported, reviewEdits } = load(buildOptions, buildAt);
+    const { imported, reviewEdits } = loadPairedContactImport(load, { ...options, sheetFile, output }, buildAt);
     imported.snapshot.importedAt = buildAt;
     return prepare({ ...imported, reviewEdits }, reachOutRecordFile, buildAt, { ownerMissesFile, previousCoverageFiles });
   }
@@ -185,7 +197,8 @@ if (require.main === module) runCLI(() => {
 }, error => {
   const code = errorCode(error) ?? 'paired_build_failed';
   const hint = code === 'paired_needs_saved_refresh' ? ' Use the actual saved-input refresh config. Stop if it requires protected collection.' :
-    code === 'paired_shared_sheet_input' ? ' Use a separate immutable reviewed Sheet input.' : '';
+    code === 'paired_shared_sheet_input' ? ' Use a separate immutable reviewed Sheet input.' :
+    code === 'paired_gmail_coverage_incompatible' ? ' Both checkouts must report comparable Gmail coverage.' : '';
   console.error(`Paired build stopped (${code}).${hint} No contact details printed.`);
   return 1;
 });

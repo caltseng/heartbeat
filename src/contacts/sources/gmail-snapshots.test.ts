@@ -6,9 +6,11 @@ import { tempFolder } from '../dev/fixtures.ts';
 import { fakeGmail } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { gmailAddressNames, readGmailMetadata, type GmailRow } from './gmail-metadata.ts';
-import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
+import { gmailCoverageComparison, gmailCoverageFile, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { loadPairedContactImport } from '../preview/readable-paired-build.ts';
+import { loadWithReviewEdits } from '../preview/review-edits.ts';
 import { buildCoverageLedger } from '../preview/coverage-ledger.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport } from '../model/contact-import.ts';
@@ -383,6 +385,43 @@ test('adding an unconfirmed copy leaves a single confirmed legacy projection unc
     connectionModel({ observations: null, gmail, gmailNames, timeZone: 'UTC', buildAt: retrievedAt });
   assert.deepEqual(model(pending).addressNames, model(null).addressNames);
   assert.equal(model(single.gmail).addressNames.get('ada@example.invalid'), 'Ada Fixture');
+});
+
+test('both paired loaders enforce all published Gmail floors regardless of target order', t => {
+  const folder = tempFolder(t, 'paired-gmail-floors-'), output = path.join(folder, 'build');
+  const input = path.join(folder, 'contacts.csv'), gmailFile = path.join(folder, 'gmail.json');
+  const buildAt = '2026-11-20T00:00:00.000Z';
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+  fs.writeFileSync(gmailFile, JSON.stringify(snapshot('private', buildAt, [
+    sent('m1', 't1', 'Ada Fixture <ada@example.invalid>', '2026-11-01T10:00:00Z')])));
+  const floor = (threads: number) => {
+    const target = path.join(folder, `target-${threads}`);
+    fs.mkdirSync(target);
+    const file = path.join(target, GMAIL_COVERAGE_FILE);
+    fs.writeFileSync(file, JSON.stringify(gmailCoverageFile({ threads, messages: threads, namedAddresses: 0, latestActivity: null })));
+    return file;
+  };
+  const lower = floor(1), higher = floor(2);
+  const options = { input, output, gmailFile, timeZone: 'UTC' };
+  const legacyLoad: typeof loadWithReviewEdits = ({ gmailPublishedFiles, ...legacyOptions }, at) =>
+    loadWithReviewEdits(legacyOptions, at);
+  assert.equal(legacyLoad({ ...options, gmailPreviousFile: lower }, buildAt).imported.gmailComparison.merged.threads, 1);
+  for (const gmailPublishedFiles of [[lower, higher], [higher, lower]]) {
+    const paired = { ...options, gmailPublishedFiles };
+    for (const load of [legacyLoad, loadWithReviewEdits]) {
+      assert.throws(() => loadPairedContactImport(load, paired, buildAt), { code: 'gmail_coverage_dropped' });
+      const allowed = loadPairedContactImport(load, { ...paired, gmailRemovals: ['threads'] }, buildAt);
+      assert.equal(allowed.imported.gmailComparison.merged.threads, 1);
+    }
+  }
+  const incompatibleLoad: typeof loadWithReviewEdits = (opts, at) => {
+    const loaded = legacyLoad(opts, at);
+    return { ...loaded, imported: { ...loaded.imported, gmailComparison: null } };
+  };
+  assert.throws(() => loadPairedContactImport(incompatibleLoad, { ...options, gmailPublishedFiles: [lower] }, buildAt),
+    { code: 'paired_gmail_coverage_incompatible' });
+  assert.deepEqual(fs.readdirSync(output), [], 'the pair does not publish an offline build');
 });
 
 test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {
