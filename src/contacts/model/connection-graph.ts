@@ -1503,9 +1503,17 @@ function collectGmailEntries(context: ConnectionContext) {
 
 type ReviewedPerson = NonNullable<ConnectionOptions['peopleLinks']>['people'][number];
 type ConflictingPerson = (person: ReviewedPerson) => void;
-interface ReviewConflicts { onSheetConflict?: ConflictingPerson; onMailboxConflict?: ConflictingPerson }
+interface ReviewConflicts {
+  onSheetConflict?: ConflictingPerson;
+  onMailboxConflict?: ConflictingPerson;
+  onOwnerPhoneConflict?: ConflictingPerson;
+}
 
-function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMailboxConflict }: ReviewConflicts = {}) {
+function entryHasOwnerPhone(phones: ReadonlySet<string>, entry: ConnectionContext['entries'][number]) {
+  return entry.platform !== 'groupme' && hasOwnerPhone(phones, entry.name);
+}
+
+function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMailboxConflict, onOwnerPhoneConflict }: ReviewConflicts = {}) {
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Join confirmed identities without using display photos as identity evidence. Preserve legacy Facebook pairing conflicts.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
@@ -1537,6 +1545,8 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const literalOwnerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...literalGmail?.owner ?? []];
   const literalOwner = { emails: new Set(literalOwnerAddresses.map(emailKey)), phones: ownerPhones, keyOfEmail: emailKey };
   const people = peopleLinks?.people ?? [];
+  const phoneOwnerRoots = new Set(people.length && ownerPhones.size ? entries.flatMap(entry =>
+    entryHasOwnerPhone(ownerPhones, entry) ? [find(entry.key)] : []) : []);
   const contactsBySource = new Map((contacts ?? []).map(contact => [contact.sourceKey, contact]));
   const contactForKey = (key: string) =>
     (peopleLinks?.stableReview ? context.sheetAliases?.get(key)?.contact : undefined) ?? contactsBySource.get(key);
@@ -1544,6 +1554,22 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const isNativeOwner = (entry: typeof entries[number] | undefined) =>
     entry?.platform !== 'gmail' && !!entry?.name && owner.emails.has(mailboxKey(entry.name));
   function joinPerson(person: typeof people[number], detectMailboxOnly = false) {
+    const holdOwnerPhone = () => {
+      if (!detectMailboxOnly) {
+        requireValue(onOwnerPhoneConflict, 'A confirmed person includes one of your own phone entries.');
+        onOwnerPhoneConflict(person);
+      }
+      return false;
+    };
+    const stableEntries = person.identity?.accounts.flatMap(account => byAccount.get(account) ?? []);
+    if (phoneOwnerRoots.size) {
+      const sourceEntries = stableEntries ?? person.members.flatMap(member => {
+        if (member.source === 'google-contacts') return [];
+        const entry = byRef.get(memberRef(member));
+        return entry ? [entry] : [];
+      });
+      if (sourceEntries.some(entry => phoneOwnerRoots.has(find(entry.key)))) return holdOwnerPhone();
+    }
     const anchor = person.members.find(member => member.source === 'google-contacts');
     const contact = anchor && contactForKey(anchor.sourceKey);
     const anchorKey = contact?.sourceKey;
@@ -1572,7 +1598,6 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       if (detectMailboxOnly && person.members.some(member => member.source === 'gmail' &&
         gmailOwner.isOwner(member.address) && literalGmail?.correspondents.has(member.address))) return true;
     }
-    const stableEntries = person.identity?.accounts.flatMap(account => byAccount.get(account) ?? []);
     if (person.identity && (person.identity.accounts.some(account => !byAccount.has(account)) || stableEntries.some(isNativeOwner)))
       return detectMailboxOnly ? false : hold();
     const legacyEntries = stableEntries && person.carriedLegacy ? new Set(stableEntries) : null;
@@ -1606,6 +1631,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       return [find(entry.key)];
     }).concat(stableEntries?.map(entry => find(entry.key)) ?? []))];
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
+    if (roots.some(root => phoneOwnerRoots.has(root))) return holdOwnerPhone();
     // GroupMe members bind by user ID alone, so two of them must never merge participants of one chat even without an anchor.
     if (person.members.some(member => member.source === 'google-contacts' || member.source === 'groupme' || member.source === 'whatsapp')) {
       const rootsInChat = new Map<string, Set<string>>();
@@ -3246,7 +3272,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   for (const entry of context.entries) {
     if (entry.platform === 'groupme' || !entry.name) continue;
     const root = find(entry.key), person = personFor(root);
-    if (ownerMails.has(context.contactEmailKey(entry.name)) || hasOwnerPhone(ownerPhones, entry.name)) ownerRoots.add(root);
+    if (ownerMails.has(context.contactEmailKey(entry.name)) || entryHasOwnerPhone(ownerPhones, entry)) ownerRoots.add(root);
     const original = exactRoot(entry.key);
     // An added mailbox still counts as a separate owner for ambiguity, but cannot supply a portrait.
     const photoOwner = inferredRoots.has(root) && original !== exactRoot(root) ? original : person;
@@ -3646,7 +3672,8 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
       for (const member of person.members) if (member.source !== 'google-contacts') mailboxReviewRefs.add(memberRef(member));
     const peopleLinks = { ...options.peopleLinks, people: options.peopleLinks.people.filter(person => !held.has(person)) };
     // Recollect address evidence without the held members before validating any other approvals.
-    return connectionModel({ ...options, buildAt, peopleLinks, mailboxReviewRefs }, { onSheetConflict: conflicts.onSheetConflict });
+    return connectionModel({ ...options, buildAt, peopleLinks, mailboxReviewRefs },
+      { onSheetConflict: conflicts.onSheetConflict, onOwnerPhoneConflict: conflicts.onOwnerPhoneConflict });
   }
   // Keep the group's link evidence separate from display-name joins in the chart.
   const groupEvidence = groupReviewEvidence(context);
@@ -3757,7 +3784,8 @@ function contactSnapshotGraph({ snapshot, observations, whatsapp, muse, photos, 
       if (conflicts && original.size) {
         const report = (onConflict?: ConflictingPerson): ConflictingPerson | undefined => onConflict &&
           (person => (original.get(person) ?? [person]).forEach(onConflict));
-        conflicts = { onSheetConflict: report(conflicts.onSheetConflict), onMailboxConflict: report(conflicts.onMailboxConflict) };
+        conflicts = { onSheetConflict: report(conflicts.onSheetConflict), onMailboxConflict: report(conflicts.onMailboxConflict),
+          onOwnerPhoneConflict: report(conflicts.onOwnerPhoneConflict) };
       }
     }
   }

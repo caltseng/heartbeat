@@ -32,8 +32,8 @@ rosters) and nicknames. Missing eligible name activity fails.
 
 V4 pairs accounts or chat/participant evidence (not names) with Sheet Contact
 IDs across refreshes and renames. **Saved links to check** lists missing, split,
-unverified or conflicting pairs. Joint confirmations stay together; independent
-decisions still apply.
+unverified or conflicting pairs. Captured owner-phone matches stay saved but
+inactive. Joint confirmations stay together; independent decisions still apply.
 
 To upgrade v3, rebuild against original inputs with `--people-links "<old-file>"`.
 Heartbeat verifies, preserves the original and writes reusable
