@@ -13,7 +13,7 @@ Contact names, emails, phones and households; no message dates or photos.
 1. In Google Sheets, open the approved workbook and confirm the People tab and rows to read.
 2. Save the approved refresh request in your private import folder.
 3. Refresh with `npm run contacts:refresh -- --request "<approved-refresh.json>" --output "<fresh-private-dir>"`.
-4. Only the owner starts the Sheet helper: run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link to save tags. Other copies cannot write to the Sheet.
+4. To save tags, use your connected Sheet helper. Only the owner can authorize writes. If starting it manually, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link.
 
 ## Gmail
 
