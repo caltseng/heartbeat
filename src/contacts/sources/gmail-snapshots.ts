@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, isDigest, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, hasConfirmedGmailAccount, humanName, knownGmailAttribution, mergeTakeoutGmailCopies, mergeTakeoutGmailRows,
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, hasConfirmedGmailAccount, historicalGmailRows, humanName, knownGmailAttribution, mergeTakeoutGmailCopies, mergeTakeoutGmailRows,
   readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
@@ -261,6 +261,7 @@ function readPreviousGmailCoverage(file: string, originals: readonly GmailSource
 function matchesHistoricalCoverage(sources: readonly GmailSource[], floor: GmailCoverageSummary): boolean {
   const matches = (source: GmailSource) => Object.entries(summarizeCoverage(source))
     .every(([key, value]) => !(key in floor) || floor[key as keyof GmailCoverageSummary] === value);
+  sources = sources.map(source => ({ ...source, observations: historicalGmailRows(source) }));
   if (sources.length === 1) return matches(sources[0]);
   if (matches({ ...sources[0], observations: mergeSnapshotRows(sources, mergeLegacyNativeGmailRows).observations })) return true;
   try {

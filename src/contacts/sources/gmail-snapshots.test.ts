@@ -244,6 +244,42 @@ test('unconfirmed Gmail copies cannot add activity or enrich confirmed messages'
   }
 });
 
+test('migration replays an earlier in-file duplicate merge that kept an unknown copy\'s extra Cc', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-in-file-replay-');
+  const write = (name: string, value: unknown) => {
+    const file = path.join(folder, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const older = '2026-11-20T00:00:00.000Z', newer = '2026-11-25T00:00:00.000Z', at = '2026-11-01T10:00:00Z';
+  const confirmedRaw = snapshot('private', older, [sent('shared', 't1', 'Ada Fixture <ada@example.invalid>', at)]);
+  const full = write('full', { ...confirmedRaw, retrieval: { ...confirmedRaw.retrieval, asOf: older } });
+  const known = sent('dup', 't2', 'bo@example.invalid', '2026-11-24T10:00:00Z');
+  const unknown = structuredClone(known);
+  unknown.message.payload.headers.push({ name: 'Cc', value: 'cy@example.invalid' });
+  Object.assign(unknown, { direction: 'unknown', directionEvidence: null });
+  const raw = snapshot('private', newer, [known, unknown]);
+  const unconfirmed = write('unconfirmed', { ...raw, retrieval: { ...raw.retrieval, asOf: newer },
+    accountEvidence: 'provider-reported' });
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+  const options = { input, output: path.join(folder, 'out'), gmailFile: [full, unconfirmed], timeZone: 'UTC' };
+  fs.mkdirSync(options.output);
+  const result = importContactCSV(options);
+  const report = JSON.parse(fs.readFileSync(path.join(path.dirname(result.file), 'contact-import.json'), 'utf8'));
+  // An earlier build kept the unknown copy's Cc, so its published floor counts cy among the participants.
+  report.gmail.coverageComparison.merged = { threads: 2, messages: 2, namedAddresses: 2,
+    latestActivity: '2026-11-24T10:00:00.000Z', participantAddresses: 4, datedMessages: 2 };
+  const migration = path.join(folder, 'migration');
+  fs.mkdirSync(migration);
+  const imported = loadContactImport({ ...options, output: migration, gmailPreviousFile: write('legacy-import', report) });
+  assert.equal(imported.gmail.observations.length, 1, 'the unconfirmed copy still adds no activity');
+  assert.deepEqual(imported.gmailComparison.previous, imported.gmailComparison.merged);
+  const single = readGmailMetadata(unconfirmed, 'private');
+  assert.deepEqual(single.observations.map(row => [row.direction, row.cc]), [['sent', []]],
+    'the live row keeps only the attributed copy\'s recipients');
+});
+
 // The same synthetic message saved twice: once with full headers, once sparse (no peer, names, labels or direction).
 const sparse = (id: string, threadId: string, at: string) => ({
   message: { id, threadId, historyId: null as string | null, labelIds: [] as string[],
