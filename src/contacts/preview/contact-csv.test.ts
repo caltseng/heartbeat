@@ -453,6 +453,19 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
     assert.deepEqual([row.to, row.cc], [['person@example.invalid'], []],
       'an unknown duplicate cannot add recipients to an attributed message');
   }
+  const datedNoRecipient = message(nativeDate, ['SENT'], [
+    { name: 'From', value: 'owner@example.invalid' }, { name: 'Date', value: sentDate }
+  ], 'sent', 'labelIds contains SENT');
+  const undatedRecipient = message(nativeDate, ['SENT'], [
+    { name: 'From', value: 'owner@example.invalid' }, { name: 'To', value: 'person@example.invalid' }
+  ], 'sent', 'labelIds contains SENT');
+  for (const order of [[datedNoRecipient, undatedRecipient], [undatedRecipient, datedNoRecipient]]) {
+    const orderFile = path.join(folder, 'known-complement-duplicate.json');
+    fs.writeFileSync(orderFile, JSON.stringify(base(order, 'owner-confirmed', 'owner@example.invalid')));
+    const [row] = readGmailMetadata(orderFile, 'private').observations;
+    assert.notEqual(row.timestamp, null);
+    assert.deepEqual(row.to, ['person@example.invalid'], 'known-direction copies still complete each other');
+  }
 
   const empty = base([], 'unknown', null,
     [{ messageId: 'excluded-only', threadId: null, reason: 'unsupported candidate' }]);

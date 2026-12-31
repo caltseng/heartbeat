@@ -309,9 +309,9 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   const messages = array(value.messages, 'native Gmail messages');
   requireValue(messages.length <= (takeout ? GMAIL_TAKEOUT_MAX_MESSAGES : 5000), 'Native Gmail metadata exceeds its bounded run.');
   const observations = new Map<string, GmailRow>();
-  // Recipient headers from copies with known direction, sender and date; unknown copies can't add recipients once one exists.
+  // Recipient headers from known-direction copies; unknown copies can't add recipients once one exists.
   const attributedHeaders = new Map<string, GmailNativeHeader[]>();
-  const attributed = (row: GmailRow) => row.direction !== 'unknown' && row.from !== null && row.timestamp !== null;
+  const attributed = (row: GmailRow) => row.direction !== 'unknown';
   let duplicateProviderIdsCollapsed = 0;
   const hasValue = (field: unknown) =>
     field !== undefined && field !== null && (!Array.isArray(field) || field.length > 0);
