@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, mergeTakeoutGmailRows, readGmailMetadata,
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, humanName, mergeTakeoutGmailRows, readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
 // What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
@@ -44,6 +44,43 @@ function gmailSnapshotFiles(inputs: readonly string[]): string[] {
 function rowKey(row: GmailRow) {
   return row.providerMessageId !== undefined ? `id:${row.providerMessageId}` :
     `row:${JSON.stringify([row.timestamp, row.direction, row.from, row.to, row.cc, row.bcc ?? []])}`;
+}
+
+// The same message in two saved Gmail copies. Facts known in both (thread, time, direction, sender) must agree; a
+// sparser copy never erases what the other knows. Only usable newer names replace older names for the same address.
+function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+  const conflicts: string[] = [];
+  if (older.providerThreadId !== undefined && newer.providerThreadId !== undefined &&
+    older.providerThreadId !== newer.providerThreadId) conflicts.push('thread');
+  if (older.timestamp !== null && newer.timestamp !== null && Date.parse(older.timestamp) !== Date.parse(newer.timestamp) ||
+    older.internalDate != null && newer.internalDate != null && older.internalDate !== newer.internalDate) conflicts.push('date');
+  if (older.direction !== 'unknown' && newer.direction !== 'unknown' && older.direction !== newer.direction) conflicts.push('direction');
+  if (older.from !== null && newer.from !== null && older.from.toLowerCase() !== newer.from.toLowerCase()) conflicts.push('sender');
+  requireValue(!conflicts.length, `Saved Gmail copies disagree on the ${conflicts.join(', ')} of the same message; ` +
+    'check which copy is wrong before merging them.', 'snapshot_conflict');
+  const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  const headers = new Map([...(older.nativeHeaders ?? []), ...(newer.nativeHeaders ?? [])]
+    .map(header => [`${header.name.toLowerCase()}\0${header.value}`, header]));
+  const newerNamedAddresses = new Set<string | null>();
+  for (const { address, name } of newer.headerNames ?? []) {
+    const key = emailKey(address);
+    if (key !== null && humanName(name, key) !== null) newerNamedAddresses.add(key);
+  }
+  const headerNames = [...(older.headerNames ?? []).filter(({ address }) => !newerNamedAddresses.has(emailKey(address))),
+    ...(newer.headerNames ?? [])];
+  return { ...older, ...newer, timestamp: newer.timestamp ?? older.timestamp,
+    direction: newer.direction === 'unknown' ? older.direction : newer.direction,
+    from: newer.from ?? older.from, to: union(older.to, newer.to), cc: union(older.cc, newer.cc),
+    ...(older.bcc || newer.bcc ? { bcc: union(older.bcc, newer.bcc) } : {}),
+    ...(older.providerThreadId ?? newer.providerThreadId ? { providerThreadId: older.providerThreadId ?? newer.providerThreadId } : {}),
+    ...(older.internalDate !== undefined || newer.internalDate !== undefined ? { internalDate: newer.internalDate ?? older.internalDate } : {}),
+    ...(older.providerHistoryId !== undefined || newer.providerHistoryId !== undefined ?
+      { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}),
+    ...(older.labelIds || newer.labelIds ? { labelIds: union(older.labelIds, newer.labelIds) } : {}),
+    ...(older.directionEvidence || newer.directionEvidence ?
+      { directionEvidence: union(older.directionEvidence, newer.directionEvidence) } : {}),
+    ...(older.nativeHeaders || newer.nativeHeaders ? { nativeHeaders: [...headers.values()] } : {}),
+    ...(headerNames.length ? { headerNames } : {}) };
 }
 
 function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {
@@ -88,7 +125,8 @@ function requireGwscliPredecessors(sources: ReadonlyMap<string, GmailSource>) {
 }
 
 // Merges saved copies by stable message identity. Newer copies (by retrieval time) add and update messages and names; a
-// message missing from a partial newer copy is kept; repeated copies and messages are removed.
+// message missing from a partial newer copy is kept; repeated copies and messages are removed, keeping what each copy
+// knows about a message and stopping when copies disagree on its thread, date, direction or sender.
 function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snapshots: GmailSource[]; duplicatesRemoved: number } {
   const unique = new Map<string, GmailSource>();
   for (const source of inputs) if (!unique.has(source.inputDigest)) unique.set(source.inputDigest, source);
@@ -107,15 +145,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
       const key = rowKey(row), older = copies.get(key);
       if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
-      if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
-      const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
-      copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
-        ...(row.bcc || older.bcc ? { bcc: [...new Set([...(older.bcc ?? []), ...(row.bcc ?? [])])] } : {}),
-        ...(row.internalDate !== undefined || older.internalDate !== undefined ? { internalDate: row.internalDate ?? older.internalDate } : {}),
-        direction: row.direction === 'unknown' ? older.direction : row.direction,
-        ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
-          { headerNameSource: row.headerNameSource ?? older.headerNameSource } : {}),
-        ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) });
+      copies.set(key, fromTakeout ? mergeTakeoutGmailRows(older, row) : mergeNativeGmailRows(older, row));
     }
   }
   // Takeout fills gaps without replacing established Gmail evidence when both copies have it.
