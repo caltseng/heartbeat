@@ -8,6 +8,7 @@ import { planCreateContact } from './helper-create-contact.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { fakeSheet as movingSheet, HEADERS as SYNC_HEADERS, ID as SYNC_ID, PANEL, SHEET_GRID_ID, TAB as SYNC_TAB } from './triage-sync-fixture.ts';
 
 // Synthetic contacts only; a fake gwscli holds one in-memory tab.
 const TAB = 'Synthetic contacts', ID = 'synthetic-contact-info-sheet', NOW = '2026-12-01T12:00:00.000Z', GRID = 7;
@@ -208,6 +209,38 @@ test('a declined write with matching read-back does not create a contact save or
   assert.deepEqual(response.body, { state: 'conflict', message: 'This contact info is already in your Sheet.',
     contact: { emails: ['ben@example.invalid'], phones: [] } });
   assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
+});
+
+test('contact info Add warns when a column changes between planning and writing', async t => {
+  const email = SYNC_HEADERS.indexOf('Email addresses');
+  for (const layout of ['insertion', 'reorder']) await t.test(layout, async t => {
+    const wrongHeader = layout === 'insertion' ? 'New notes' : 'Phone numbers';
+    const sheet = movingSheet({ beforeWrite(values) {
+      for (const [index, row] of values.entries()) {
+        if (layout === 'insertion') row.splice(email, 0, index === 0 ? wrongHeader : 'notes');
+        else [row[email], row[email + 1]] = [row[email + 1], row[email]];
+      }
+    } });
+    sheet.helper.check();
+    const port = await sheet.helper.listen();
+    t.after(() => sheet.helper.close());
+    const response = await api(port, 'POST', '/v1/contact-methods', {
+      ...addRequest, spreadsheetId: SYNC_ID, selectedTab: SYNC_TAB, selectedGridId: SHEET_GRID_ID
+    }, PANEL);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { state: 'conflict', contact: null,
+      message: 'Sheet rows or columns moved during the save. Another cell may have changed. Check your Sheet before trying again.' });
+    const written = '[{"label":"","value":"ben@example.invalid"}]';
+    assert.deepEqual([sheet.values[0][email], sheet.values[2][email], sheet.values[2][email + 1]], [wrongHeader, written, '[]']);
+    assert.equal(sheet.writes.length, 1);
+    assert.deepEqual(sheet.receipts.map(({ at, ...entry }) => entry), [
+      { kind: 'helper-cell-write', spreadsheetId: SYNC_ID, sheetIds: { selected: SHEET_GRID_ID }, addSheet: null,
+        cells: [{ tab: 'selected', row: 2, column: email, header: 'Email addresses', prior: '[]', written,
+          key: { column: 0, header: 'Contact ID', value: 'contact-b' }, value: written }] },
+      { kind: 'helper-cell-readback', applied: false, moved: true }
+    ]);
+    assert.deepEqual((await api(port, 'GET', '/v1/saves', undefined, PANEL)).body.saves, []);
+  });
 });
 
 test('a write that requires approval returns current values and the approval instructions', async t => {

@@ -959,7 +959,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
     if (plan.kind === 'unchanged') return { state: 'saved', message: contactMethodReadbackMessage(add, plan.current), contact: plan.current };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
-    const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
+    const { applied, moved, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null,
+      cell => cell.written, undefined, false, read => undoMoved(plan.cells, cell => cell.written, read));
+    if (moved) return { state: 'conflict', message: 'Sheet rows or columns moved during the save. Another cell may have changed. Check your Sheet before trying again.',
+      contact: null };
     const after = currentMethods(selected, add.contactId, plan.row);
     if (!after) return { state: 'conflict', message: declined ??
       'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };

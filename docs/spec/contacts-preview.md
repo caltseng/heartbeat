@@ -89,7 +89,9 @@ Undo. Hints never assign tags/faith. Cards show portraits, chats, tags and statu
 
 **Add contact info** (also postal-only) needs the original Sheet tab and
 unique contact ID; if unverified, refresh and reopen. Retries show Sheet
-values. Confirmed saves support Undo.
+values. If rows or columns moved during a save, Add warns that another cell may
+have changed and asks you to check the Sheet before trying again. Only confirmed
+saves support Undo.
 
 ## Saved People identity source and per-build review
 
