@@ -67,11 +67,10 @@ edges never become participation or peer-to-peer relationships.
 
 Selection by pointer, Tab/Enter or full-cohort picker opens escaped evidence
 beside the map (below on narrow screens), focuses the inspector, highlights with
-`aria-current` and announces via live status. Activating a People table link reveals
-the focused evidence only when its heading is out of view and leaves the map sheet
-and camera unchanged. Return restores visible focus to the activating People link
-when selection came from the table. Clear restores picker focus. At most six people
-per band per sheet; the picker switches sheets as needed.
+`aria-current` and announces via live status. People table links reveal offscreen
+evidence headings without changing the sheet or camera. Return visibly refocuses
+the originating People link; Clear focuses the picker. Six people per band per
+sheet maximum; the picker switches sheets as needed.
 Print and no-script views retain all sheets and native links. Browser Back
 applies to native links, not enhanced selection.
 
