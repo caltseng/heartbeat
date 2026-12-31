@@ -134,6 +134,28 @@ test('overlapping Takeout ZIP members retain the eligible copy date and attribut
     ['2020-11-02T09:14:02.000Z', 'received', 'joe@example.invalid', [owner, 'ada@example.invalid']]);
 });
 
+test('separate Takeout copies keep eligible attribution and still count a later unknown copy as read coverage', async t => {
+  const folder = tempFolder(t, 'takeout-later-unknown-');
+  const later = [envelope, 'X-GM-MSGID: 9007199254740993', 'X-GM-THRID: 9007199254740995',
+    'Date: Wed, 2 Dec 2020 09:14:02 +0000', 'Cc: bee@example.invalid', '', 'body', ''].join('\n');
+  const snapshots: string[] = [];
+  for (const [name, data] of [['eligible', first], ['unknown', later]]) {
+    const raw = path.join(folder, `${name}.mbox`);
+    fs.writeFileSync(raw, data);
+    snapshots.push((await importGmailTakeout(raw, fs.mkdtempSync(path.join(folder, `${name}-`)), owner)).snapshot);
+  }
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+  for (const gmailFile of [snapshots, [...snapshots].reverse()]) {
+    const [row] = mergeGmailSources(gmailFile.map(file => readGmailMetadata(file, 'private'))).observations;
+    assert.deepEqual([row.timestamp, row.direction, row.cc], ['2020-11-02T09:14:02.000Z', 'received', ['cy@example.invalid']]);
+    const output = fs.mkdtempSync(path.join(folder, 'build-'));
+    importContactCSV({ input, output, timeZone: 'UTC', gmailFile });
+    const manifest = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+    assert.equal(manifest.gmail.coverageComparison.merged.latestActivity, '2020-12-02T09:14:02.000Z');
+  }
+});
+
 test('does not publish a damaged or truncated Takeout input', async t => {
   const folder = tempFolder(t, 'takeout-bad-'), archive = path.join(folder, 'mail.zip'), raw = path.join(folder, 'mail.mbox');
   const output = fs.mkdtempSync(path.join(folder, 'out-'));

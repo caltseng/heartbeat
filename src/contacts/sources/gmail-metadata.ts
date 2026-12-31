@@ -65,7 +65,7 @@ function knownGmailAttribution(older: GmailRow, newer: GmailRow) {
     providerThreadId: older.providerThreadId ?? newer.providerThreadId };
 }
 
-function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+function mergeTakeoutGmailCopies(older: GmailRow, newer: GmailRow): GmailRow {
   requireValue(!older.providerThreadId || !newer.providerThreadId || older.providerThreadId === newer.providerThreadId,
     'Matching Gmail message IDs disagree on their thread; check the saved Takeout and Gmail copies.', 'snapshot_conflict');
   const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
@@ -90,8 +90,12 @@ function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
     ...(older.nativeHeaders || newer.nativeHeaders ? { nativeHeaders: [...headers.values()] } : {}),
     ...(names.size ? { headerNames: [...names.values()] } : {}),
     ...(older.internalDate !== undefined ? { internalDate: newer.internalDate ?? older.internalDate } : {}),
-    ...(older.providerHistoryId !== undefined ? { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}),
-    ...knownGmailAttribution(older, newer) };
+    ...(older.providerHistoryId !== undefined ? { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}) };
+}
+
+// Activity merges keep known attribution; historical coverage replay uses the unguarded copy merge.
+function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+  return { ...mergeTakeoutGmailCopies(older, newer), ...knownGmailAttribution(older, newer) };
 }
 
 function parseGmailMailboxes(value: string, malformed?: () => void): { address: string; name: string | null }[] {
@@ -551,5 +555,5 @@ function hasConfirmedGmailAccount(source: GmailSource) {
 }
 
 export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeTakeoutGmailRows,
-  hasConfirmedGmailAccount, knownGmailAttribution };
+  hasConfirmedGmailAccount, knownGmailAttribution, mergeTakeoutGmailCopies };
 export type { GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };

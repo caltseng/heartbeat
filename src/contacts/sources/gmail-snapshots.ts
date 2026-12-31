@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, isDigest, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, hasConfirmedGmailAccount, humanName, knownGmailAttribution, mergeTakeoutGmailRows,
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, hasConfirmedGmailAccount, humanName, knownGmailAttribution, mergeTakeoutGmailCopies, mergeTakeoutGmailRows,
   readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
@@ -93,8 +93,13 @@ function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
     ...(headerNames.length ? { headerNames } : {}) };
 }
 
-function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {
-  return summarizeCoverage(withoutUnconfirmedActivity(source));
+// A date the attribution guard set aside on a duplicate was still read, so it remains coverage, not activity.
+function gmailCoverageSummary(source: GmailSource & { snapshots?: readonly GmailSource[] }): GmailCoverageSummary {
+  const summary = summarizeCoverage(withoutUnconfirmedActivity(source));
+  const latest = [summary.latestActivity, ...(source.snapshots ?? [])
+    .map(snapshot => summarizeCoverage(withoutUnconfirmedActivity(snapshot)).latestActivity)]
+    .reduce((max, at) => at !== null && (max === null || at > max) ? at : max, null);
+  return { ...summary, latestActivity: latest };
 }
 
 function summarizeCoverage(source: GmailSource): GmailCoverageSummary {
@@ -149,7 +154,8 @@ function mergeLegacyNativeGmailRows(older: GmailRow, row: GmailRow): GmailRow {
     ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) };
 }
 
-function mergeSnapshotRows(sources: readonly GmailSource[], mergeNative = mergeNativeGmailRows) {
+function mergeSnapshotRows(sources: readonly GmailSource[], mergeNative = mergeNativeGmailRows,
+  mergeTakeout = mergeTakeoutGmailCopies) {
   const rows = new Map<string, GmailRow>();
   const takeout = new Map<string, GmailRow>();
   let duplicatesRemoved = 0;
@@ -160,14 +166,14 @@ function mergeSnapshotRows(sources: readonly GmailSource[], mergeNative = mergeN
       const key = gmailMessageKey(row), older = copies.get(key);
       if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
-      copies.set(key, fromTakeout ? mergeTakeoutGmailRows(older, row) : mergeNative(older, row));
+      copies.set(key, fromTakeout ? mergeTakeout(older, row) : mergeNative(older, row));
     }
   }
   // Takeout fills gaps without replacing established Gmail evidence when both copies have it.
   for (const [key, row] of takeout) {
     const saved = rows.get(key);
     if (saved) duplicatesRemoved++;
-    rows.set(key, saved ? mergeTakeoutGmailRows(row, saved) : row);
+    rows.set(key, saved ? mergeTakeout(row, saved) : row);
   }
   return { observations: [...rows.values()], duplicatesRemoved };
 }
@@ -189,7 +195,7 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
   const accounts = new Set(confirmed.map(source => source.account));
   requireValue(accounts.size <= 1, 'Saved Gmail copies are from different accounts; merge only one mailbox.', 'gmail_account_mismatch');
   const { observations, duplicatesRemoved } = mergeSnapshotRows(confirmed,
-    (older, newer) => ({ ...mergeNativeGmailRows(older, newer), ...knownGmailAttribution(older, newer) }));
+    (older, newer) => ({ ...mergeNativeGmailRows(older, newer), ...knownGmailAttribution(older, newer) }), mergeTakeoutGmailRows);
   const newest = confirmed.at(-1);
   const account = [...accounts][0] ?? null;
   const known = (values: (string | null)[]) => values.every(value => value !== null) ? values as string[] : null;
