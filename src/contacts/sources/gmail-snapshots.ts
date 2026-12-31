@@ -109,10 +109,17 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
       duplicatesRemoved++;
       if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
       const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
-      copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
+      // A partial copy cannot replace the evidence that established attribution and date.
+      const keepAttribution = older.direction !== 'unknown' && older.from !== null && older.timestamp !== null &&
+        (row.direction === 'unknown' || row.from === null || row.timestamp === null);
+      const attribution = keepAttribution ? older : row;
+      copies.set(key, { ...row, timestamp: attribution.timestamp ?? older.timestamp,
+        direction: attribution.direction, from: attribution.from, to: attribution.to, cc: attribution.cc,
+        ...(keepAttribution ? { directionEvidence: older.directionEvidence,
+          providerThreadId: older.providerThreadId ?? row.providerThreadId } : {}),
         ...(row.bcc || older.bcc ? { bcc: [...new Set([...(older.bcc ?? []), ...(row.bcc ?? [])])] } : {}),
-        ...(row.internalDate !== undefined || older.internalDate !== undefined ? { internalDate: row.internalDate ?? older.internalDate } : {}),
-        direction: row.direction === 'unknown' ? older.direction : row.direction,
+        ...(row.internalDate !== undefined || older.internalDate !== undefined ?
+          { internalDate: attribution.internalDate ?? older.internalDate } : {}),
         ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
           { headerNameSource: row.headerNameSource ?? older.headerNameSource } : {}),
         ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) });

@@ -10,7 +10,8 @@ import { contactImportArgs, loadContactImport } from '../model/contact-import.ts
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
+import { mergeGmailSources } from '../sources/gmail-snapshots.ts';
 
 // Synthetic fixtures only: invented names, reserved example numbers and example.invalid addresses.
 type Thread = { id: string; kind: string; idKind?: string; phones?: string[] };
@@ -226,6 +227,26 @@ test('Wrapped counts eligible Gmail messages by provider ID, not headers or thre
   assert.deepEqual(report.window.observedMonths, ['2026-03']);
   assert.deepEqual(report.coverage.gmail, { rows: 12, ineligible: 5, inWindow: 5, outsideWindow: 1, direct: 2, shared: 2, unlinked: 1, duplicates: 1 });
   assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 2]]);
+});
+
+test('Wrapped retains eligible attribution after a newer unknown Gmail copy', () => {
+  const owner = 'owner@example.invalid', peer = 'ada@example.invalid', asOf = '2026-06-01T00:00:00Z';
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\nAda Fixture,${peer}\n`), 'synthetic', asOf);
+  const row: GmailRow = { providerMessageId: 'message-1', providerThreadId: 'thread-1', direction: 'sent',
+    from: owner, to: [peer], cc: [], timestamp: '2026-03-02T12:00:00Z' };
+  const older: GmailSource = { account: owner, inputDigest: 'older-fixture', retrievedAt: '2026-04-01T00:00:00Z',
+    coverage: { start: '2026-01-01T00:00:00Z', end: asOf, completeness: 'partial', basis: 'Synthetic fixture' },
+    observations: [row] };
+  const gmail = mergeGmailSources([{
+    ...older, inputDigest: 'newer-fixture', retrievedAt: asOf,
+    observations: [{ ...row, direction: 'unknown', from: null, to: [], timestamp: '2026-02-02T12:00:00Z' }]
+  }, older]);
+  const input: Parameters<typeof wrappedReport>[0] = { snapshot, gmail, observations: null, muse: [], sources: [] };
+  const graph = contactSnapshotGraph({ ...input, timeZone: 'UTC', buildAt: asOf });
+  const report = wrappedReport(input, graph, { asOf, timeZone: 'UTC' });
+  assert.equal(gmail.duplicatesRemoved, 1);
+  assert.deepEqual(report.window.observedMonths, ['2026-03']);
+  assert.deepEqual(card(report, 'gmail-direct').items.map(item => [item.label, item.count]), [['Ada Fixture', 1]]);
 });
 
 test('Wrapped counts alias replies but not mail with an additional known blind recipient', () => {

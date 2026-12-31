@@ -12,12 +12,13 @@ Messages as-of.
 Summary: requested/observed months, retrieval times, completeness, exclusions,
 identity-only counts, availability, counts, ranks and ties.
 
-Inferred dates need original capture support, not combined coverage. Equivalent
-copies count once using a supporting capture; verified dates need only the report window.
+Inferred dates need original capture support; verified dates need only the report window.
+Equivalent copies count once.
 
 Audit Gmail exclusions (unconfirmed mailbox, unknown direction, missing date or
 sender). Deduplicate by provider message ID, otherwise timestamp, direction and
-address headers. Shared mail adds no person credit or observed months.
+address headers. Partial copies preserve established attribution and date.
+Shared mail adds no person credit or observed months.
 
 Cards rank saved people by dated unique direct activity per source, months by
 distinct people, repeat connections and current Sheet circles. Don't sum
