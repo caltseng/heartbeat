@@ -89,9 +89,8 @@ Keep earlier inputs; add `--gmail "<folder>\gmail-takeout-metadata.json"` to
 ## 2. Run or resume
 
 See [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
-Paths are config-relative except where requests specify otherwise.
-Precreate non-nested run, native output and target directories.
-Resume with unchanged inputs, config, directory and revision.
+Paths are config-relative unless specified. Precreate non-nested run, native
+output and target directories. Resume with unchanged inputs/config/directory/revision.
 
 Convert an ordered `contacts:csv` array (bare or `{"args":[...]}`); map other
 formats to flag/value pairs. Paths resolve legacy-file-relative. Set
@@ -102,17 +101,18 @@ npm run contacts:refresh -- --convert-recipe "<legacy.json>" --template "<templa
 npm run contacts:refresh -- --standing-approval --config "<private refresh.json>"
 ```
 
-Conversion never overwrites. Review `--output`, `--native-meta` and legacy
-Sheet directory/baseline replacements first; out-of-scope runs fail
-with `refresh_standing_scope`.
+Conversion never overwrites. Review `--output`, `--native-meta` and legacy Sheet
+directory/baseline replacements; out-of-scope runs fail with `refresh_standing_scope`.
 
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and
-verified manifest (CSV or saved People alone exempt). Verify locked Graphiti at
-build/publication; `rendererDigest` hashes its LF inline script (SHA-256).
+verified manifest (CSV-only or saved-People-only exempt). Verify locked Graphiti
+at build/publication (`rendererDigest`: SHA-256 of LF inline script).
 Check `connections.html` before Chromium (**797 px**, **320 px**) and publication.
-Prepare recoveries; back up and remove obsolete pages; copy verified
-photos/pages, Home last. Never publish exports/manifests.
+Fresh and resumed builds check Gmail against all targets and `--gmail-previous`,
+then recheck under all target locks before writing. Only `--gmail-remove`
+exceptions allow losses. Prepare recoveries; back up/remove obsolete pages;
+copy verified photos/pages, Home last. Never publish exports/manifests.
 
 Old chart bookmarks redirect to `connections.html`. "Using saved Sheet" stays
 until the helper confirms matching sync. Store group tags and same-person links
@@ -121,12 +121,11 @@ require reviewed evidence.
 ## 3. Failure or rollback
 
 Keep `private-refresh-receipt.json`, checkpoints and recoveries local, never in
-chat. Resume transient failures with unchanged config and pinned Sheet schema
-digest; completed steps and committed Sheet bundles aren't replayed. Reconcile
-uncommitted Sheet/protected runs before rerunning. After all writers stop,
-remove only confirmed crash scratch and stale locks. Changed inputs/code require
-a fresh run. Fix the named source and field; `--exclude-critical-field source:field`
-requires an explicit owner exclusion. Keep recoveries.
+chat. Resume with unchanged config and pinned Sheet schema digest; completed steps
+and committed Sheet bundles aren't replayed. Reconcile uncommitted Sheet/protected
+runs first. After writers stop, remove only confirmed crash scratch/stale locks.
+Changed inputs/code require a fresh run. Fix the named source/field;
+`--exclude-critical-field source:field` requires explicit owner exclusion.
 
 Follow the [Sheet cutover and rollback runbook](readable-contact-tab.md) for
 pauses and conflict recovery. Never overwrite concurrent Sheet edits.

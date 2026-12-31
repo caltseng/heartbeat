@@ -368,6 +368,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     const from = senders.length === 1 ? senders[0] : null;
     const to = [...new Set(headerValues('to').flatMap(parseMailboxes))];
     const cc = [...new Set(headerValues('cc').flatMap(parseMailboxes))];
+    const bcc = [...new Set(headerValues('bcc').flatMap(parseMailboxes))];
     const headerNames = mailboxNames(nativeHeaders);
     const dateHeaders = headerValues('date');
     requireValue(dateHeaders.length <= 1, 'Multiple Gmail Date headers are unsupported.');
@@ -386,6 +387,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     requireValue(direction === 'unknown' || selected.has('labelIds') || selected.has('payload.headers'),
       'Known Gmail direction needs selected evidence fields.');
     const row: GmailRow = { timestamp, direction, from, to, cc, providerMessageId: id,
+      ...(bcc.length ? { bcc } : {}),
       ...(threadId !== null ? { providerThreadId: threadId } : {}),
       ...(selected.has('historyId') ? { providerHistoryId: historyId } : {}),
       ...(selected.has('internalDate') ? { internalDate } : {}),
@@ -438,6 +440,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
         .flatMap(header => parseMailboxes(header.value)))];
       previous.cc = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'cc')
         .flatMap(header => parseMailboxes(header.value)))];
+      if (row.bcc) previous.bcc = row.bcc;
       const mergedNames = mailboxNames(previous.nativeHeaders ?? []);
       if (mergedNames.length) previous.headerNames = mergedNames; else delete previous.headerNames;
     }

@@ -548,15 +548,17 @@ if(event.key==='Escape'&&!search.open&&!sheet.open&&!document.querySelector('dia
  else if(sidebar.classList.contains('app-nav-open')){closeMenu();menu.focus();}}
 else if(event.key==='Escape'&&sheet.open&&!narrow.matches&&!document.querySelector('dialog:modal')){event.preventDefault();requestClose();}
 });
-let visiblePeople=[], recent=[];
+let visiblePeople=[], shownPeople=[], recent=[], showNumbers=false;
+const numberVisible=({name})=>showNumbers||!rawPhoneLabel(name);
 function visibleMembers(group){
  const pref=window.heartbeatChartPreferences;
- return !readable?[]:group.members.filter(member=>!pref?.businessState(edits,member.business,member.basis).active&&
+ return !readable?[]:group.members.filter(member=>numberVisible(member)&&
+   !pref?.businessState(edits,member.business,member.basis).active&&
    (!peopleByKey.has(member.key)||visiblePeople.some(person=>person.key===member.key)));
 }
 function drawSearch(){
 const value=query.value.trim().toLocaleLowerCase(), results=$('#app-results');
-const matches=readable?visiblePeople.filter(person=>person.name.toLocaleLowerCase().includes(value)).slice(0,12):[];
+const matches=shownPeople.filter(person=>person.name.toLocaleLowerCase().includes(value)).slice(0,12);
 results.replaceChildren(...matches.map(person=>{const button=row(person,person.chats[0]?.source);button.onclick=()=>closeSearch(person);return button;}));
 $('#app-search-status').textContent=loadingPeople?'Loading saved people…':!readable?'Saved people could not be read.':
 matches.length?'':value?'No matching people.':'No saved people.';}
@@ -583,8 +585,8 @@ const group=groups.get(id)??groupsByRoute.get(id);if(readable&&group){showSelect
 window.heartbeatCloseWorkspacePerson=()=>{if(inspector===detail)closeSelection();};
 function drawHome(){
 const list=$('#home-recent');
-if(list){let numbers=false;try{numbers=localStorage.getItem(NUMBERS_KEY)==='true';}catch{}
-const people=new Map(visiblePeople.filter(person=>numbers||!rawPhoneLabel(person.name)).map(person=>[person.key,person]));
+if(list){
+const people=new Map(shownPeople.map(person=>[person.key,person]));
 const shown=recent.filter(([key])=>people.has(key)).slice(0,5);
 if(JSON.stringify(shown)===list.dataset.shown)return;
 list.dataset.shown=JSON.stringify(shown);
@@ -623,9 +625,9 @@ visiblePeople=current.filter(person=>!blocked(person.business)&&!merged?.has(per
 const taggable=visiblePeople.filter(person=>person.taggable);
 const untagged=new Map(taggable.filter(person=>!person.tags.length).map(person=>[person.key,person]));
 const left=untagged.size, tagged=taggable.length-left;
-let showNumbers=false;try{showNumbers=localStorage.getItem(NUMBERS_KEY)==='true';}catch{}
-const shownPeople=showNumbers?visiblePeople.length:visiblePeople.filter(person=>!rawPhoneLabel(person.name)).length;
-for(const [key,value] of [['people',shownPeople],['triage',left]]){
+showNumbers=false;try{showNumbers=localStorage.getItem(NUMBERS_KEY)==='true';}catch{}
+shownPeople=visiblePeople.filter(numberVisible);
+for(const [key,value] of [['people',shownPeople.length],['triage',left]]){
 const count=$('[data-nav-count="'+key+'"]');count.textContent=value||'';reveal(count,!!value);}
 const progress=$('#home-tag-progress');
 if(progress){
