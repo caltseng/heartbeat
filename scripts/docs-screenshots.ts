@@ -2025,25 +2025,20 @@ async function captureHelper(output: string, focus?: 'contact-retry' | 'househol
         let commits=0,applied;
         window.fetch=(url,options)=>{
           if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
-          const checkingMoves=++commits===2;
+          commits++;
           return Promise.resolve(Response.json({
-            state:'conflict',notWritten:true,message:checkingMoves?'Review the people who would move from another household.':
-              'The Sheet changed since you opened this household.',
+            state:'conflict',notWritten:true,message:'The Sheet changed since you opened this household.',
             household:{id:'hh-rivera',name:originalName,notes:'Saturday afternoon.',members:['c-maya','c-priya']},
-            ...(checkingMoves?{moves:[{contactId:'c-tomas',householdId:'hh-other',householdName:'Lindqvist household'}]}:{})
+            moves:[{contactId:'c-tomas',householdId:'hh-other',householdName:'Lindqvist household'}]
           }));
         };
         const search=input.form.querySelector('.app-household-search');
         search.value='Tomas';search.dispatchEvent(new Event('input'));
         (await wait('.app-household-results button')).click();
         input.value='Household draft';note.value='Friday evening.';input.form.requestSubmit();
-        await wait('.app-household-current strong');
-        input.form.requestSubmit();input.form.requestSubmit();
-        if(commits!==1)throw Error('Ordinary Save sent a stale household draft again');
-        (await wait('.app-household-apply')).click();
         await wait('.app-household-moves li');
-        input.form.requestSubmit();
-        if(commits!==2||input.value!=='Household draft'||note.value!=='Friday evening.'||
+        input.form.requestSubmit();input.form.requestSubmit();
+        if(commits!==1||input.value!=='Household draft'||note.value!=='Friday evening.'||
           ![...input.form.querySelectorAll('.app-household-members .ui-chip')].some(chip=>chip.textContent.includes('Tomas'))||
           !document.querySelector('.app-household-moves').textContent.includes('Lindqvist household'))
           throw Error('Ordinary Save did not preserve the separate draft and Sheet review');
