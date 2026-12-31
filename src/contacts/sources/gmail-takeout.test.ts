@@ -6,6 +6,7 @@ import { fakeGmail } from '../dev/fake-gwscli.ts';
 import { tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { loadContactImport } from '../model/contact-import.ts';
 import { retrieveGmailMetadata } from './gmail-gwscli.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
 import { mergeGmailSources, readGmailSnapshots } from './gmail-snapshots.ts';
@@ -154,6 +155,28 @@ test('separate Takeout copies keep eligible attribution and still count a later 
     const manifest = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
     assert.equal(manifest.gmail.coverageComparison.merged.latestActivity, '2020-12-02T09:14:02.000Z');
   }
+});
+
+test('one Takeout ZIP with a later unknown copy keeps its read date as coverage and rebuilds against its floor', async t => {
+  const folder = tempFolder(t, 'takeout-in-file-later-'), zip = path.join(folder, 'mail.zip');
+  const later = [envelope, 'X-GM-MSGID: 9007199254740993', 'X-GM-THRID: 9007199254740995',
+    'Date: Wed, 2 Dec 2020 09:14:02 +0000', 'Cc: bee@example.invalid', '', 'body', ''].join('\n');
+  fs.writeFileSync(zip, fixtureZip([{ name: 'Takeout/Mail/One.mbox', data: first },
+    { name: 'Takeout/Mail/Two.mbox', data: later }]));
+  const { snapshot } = await importGmailTakeout(zip, fs.mkdtempSync(path.join(folder, 'out-')), owner);
+  const [row] = readGmailMetadata(snapshot, 'private').observations;
+  assert.deepEqual([row.timestamp, row.direction, row.cc], ['2020-11-02T09:14:02.000Z', 'received', ['cy@example.invalid']]);
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\n');
+  const output = fs.mkdtempSync(path.join(folder, 'build-'));
+  importContactCSV({ input, output, timeZone: 'UTC', gmailFile: [snapshot] });
+  const manifestFile = path.join(output, 'preview', 'contact-import.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  // An earlier build kept the December copy, so the saved floor's latest read date is December.
+  assert.equal(manifest.gmail.coverageComparison.merged.latestActivity, '2020-12-02T09:14:02.000Z');
+  const rebuilt = loadContactImport({ input, output: fs.mkdtempSync(path.join(folder, 'rebuild-')), timeZone: 'UTC',
+    gmailFile: [snapshot], gmailPreviousFile: manifestFile });
+  assert.deepEqual(rebuilt.gmailComparison.previous, rebuilt.gmailComparison.merged);
 });
 
 test('does not publish a damaged or truncated Takeout input', async t => {

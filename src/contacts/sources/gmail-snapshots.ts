@@ -93,10 +93,12 @@ function mergeNativeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
     ...(headerNames.length ? { headerNames } : {}) };
 }
 
-// A date the attribution guard set aside on a duplicate was still read, so it remains coverage, not activity.
+// A date the attribution guard set aside on a duplicate, across copies or within one file, was still read, so it
+// remains coverage, not activity.
 function gmailCoverageSummary(source: GmailSource & { snapshots?: readonly GmailSource[] }): GmailCoverageSummary {
   const summary = summarizeCoverage(withoutUnconfirmedActivity(source));
-  const latest = [summary.latestActivity, ...(source.snapshots ?? [])
+  const latest = [summary.latestActivity, ...[source, ...(source.snapshots ?? [])].flatMap(snapshot => [snapshot,
+    { ...snapshot, observations: historicalGmailRows(snapshot) }])
     .map(snapshot => summarizeCoverage(withoutUnconfirmedActivity(snapshot)).latestActivity)]
     .reduce((max, at) => at !== null && (max === null || at > max) ? at : max, null);
   return { ...summary, latestActivity: latest };
