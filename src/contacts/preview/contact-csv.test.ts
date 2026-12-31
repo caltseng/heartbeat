@@ -439,6 +439,20 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   const enrichedHtml = fs.readFileSync(path.join(path.dirname(enrichedImport.file), 'connections.html'), 'utf8');
   assert.equal(JSON.parse(enrichedHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1])
     .chats.length, 1);
+  const eligibleCopy = message(nativeDate, ['SENT'], [
+    { name: 'From', value: 'owner@example.invalid' }, { name: 'To', value: 'person@example.invalid' },
+    { name: 'Date', value: sentDate }
+  ], 'sent', 'labelIds contains SENT');
+  const unknownCopy = message(null, [], [{ name: 'Cc', value: 'other@example.invalid' }], 'unknown', null);
+  for (const order of [[eligibleCopy, unknownCopy], [unknownCopy, eligibleCopy]]) {
+    const orderFile = path.join(folder, 'unknown-cc-duplicate.json');
+    fs.writeFileSync(orderFile, JSON.stringify(base(order, 'owner-confirmed', 'owner@example.invalid')));
+    const [row] = readGmailMetadata(orderFile, 'private').observations;
+    assert.equal(row.direction, 'sent');
+    assert.equal(row.from, 'owner@example.invalid');
+    assert.deepEqual([row.to, row.cc], [['person@example.invalid'], []],
+      'an unknown duplicate cannot add recipients to an attributed message');
+  }
 
   const empty = base([], 'unknown', null,
     [{ messageId: 'excluded-only', threadId: null, reason: 'unsupported candidate' }]);

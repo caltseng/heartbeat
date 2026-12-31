@@ -436,6 +436,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       }
     }
     duplicateProviderIdsCollapsed++;
+    const original = { ...previous };
     if (selected.has('historyId')) previous.providerHistoryId ??= historyId;
     if (selected.has('internalDate')) previous.internalDate ??= internalDate;
     previous.timestamp ??= timestamp;
@@ -457,6 +458,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       const mergedNames = mailboxNames(previous.nativeHeaders ?? []);
       if (mergedNames.length) previous.headerNames = mergedNames; else delete previous.headerNames;
     }
+    Object.assign(previous, knownGmailAttribution(original, row));
   }
   if ([...observations.values()].some(row => row.timestamp === null)) {
     gaps.push('One or more messages lack a selected Date header; sent time remains unknown and internalDate is not used as a substitute.');
