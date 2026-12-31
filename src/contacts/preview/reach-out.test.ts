@@ -109,6 +109,25 @@ test('Reach out visits each direct association once without changing contact ide
   assert.equal(visits, associations.size);
 });
 
+test('Reach out rebuilds its direct-chat index on the next build after a refresh', () => {
+  const a = contact('a'), b = contact('b');
+  const f = fixture([a, b]);
+  f.addChat(a, 'one-to-one', '2026-11-02');
+  const moved = f.addChat(b, 'one-to-one', '2026-11-03');
+  const days = (data: ReturnType<typeof f.prepare>) => Object.fromEntries(data.candidates.flatMap(candidate =>
+    candidate.members.map(member => [member.id, member.direct.map(row => row.day)])));
+  const before = days(f.prepare());
+  assert.deepEqual(before, { [a.sourceKey]: ['2026-11-02'], [b.sourceKey]: ['2026-11-03'] });
+
+  // Same contact objects, refreshed graph: one new chat and one chat now owned by another person.
+  f.addChat(a, 'one-to-one', '2026-11-04');
+  const [nodeA, nodeB] = f.graph.nodes;
+  nodeB.chats.splice(nodeB.chats.indexOf(moved.id), 1);
+  nodeA.chats.push(moved.id);
+  moved.members = [nodeA.id];
+  assert.deepEqual(days(f.prepare()), { [a.sourceKey]: ['2026-11-02', '2026-11-04', '2026-11-03'], [b.sourceKey]: [] });
+});
+
 test('Reach out requires saved contact evidence and counts group chats and group emails', () => {
   const people = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(id => contact(id));
   const f = fixture(people);
