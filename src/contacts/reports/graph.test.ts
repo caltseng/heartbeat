@@ -373,6 +373,69 @@ for (const [width, fallback] of [[375, true], ...widths.map(width => [width, fal
     }
   }
 });
+test('browser reveals focused People table evidence only when offscreen without changing the map', t => {
+  const readResult = browserResult(t);
+  if (!readResult) return;
+  const f = fixture(t, { extraPeers: 13 });
+  const graph = run(f.graphRequest, f.folder);
+  const rows = JSON.parse(readResult(path.join(f.folder, 'people-browser.html'), `
+const results = [];
+for (const width of [390, 1440]) {
+  const frame = document.createElement('iframe');
+  const height = width === 390 ? 844 : 900;
+  frame.style.cssText = 'border:0;width:' + width + 'px;height:' + height + 'px';
+  frame.onload = () => {
+    try {
+      const doc = frame.contentDocument, win = frame.contentWindow;
+      const inspector = doc.querySelector('#inspector');
+      const sheet = doc.querySelector('#sheet-picker');
+      const firstSheet = doc.querySelector('.map-sheet');
+      const mark = firstSheet.querySelector('.map a[data-person]');
+      const link = doc.querySelector('#people a[data-person="' + mark.dataset.person + '"]');
+      const expected = doc.getElementById(link.dataset.person).querySelector('h3').textContent;
+      firstSheet.querySelector('[data-camera="in"]').click();
+      firstSheet.querySelector('[data-camera="right"]').click();
+      doc.querySelector('#next-sheet').click();
+      const camera = () => JSON.stringify([sheet.value, ...[...doc.querySelectorAll('.map svg')]
+        .map(svg => svg.getAttribute('viewBox'))]);
+      const originalCamera = camera();
+      if (width === 390) doc.querySelector('#people').scrollIntoView();
+      else win.scrollBy(0, inspector.getBoundingClientRect().top - 16);
+      const previousY = win.scrollY;
+      const start = inspector.getBoundingClientRect().top;
+      link.click();
+      const heading = inspector.querySelector('h3');
+      const { top, bottom } = heading.getBoundingClientRect();
+      const result = {
+        width,
+        startedAsExpected: width === 390 ? start < 0 : start >= 0 && start < height,
+        visible: top >= 0 && bottom <= height,
+        focused: doc.activeElement === inspector,
+        selected: heading.textContent === expected && link.getAttribute('aria-current') === 'true',
+        cameraPreserved: sheet.value === '1' && camera() === originalCamera,
+        scrolledAsExpected: width === 390 ? win.scrollY < previousY : win.scrollY === previousY
+      };
+      doc.querySelector('#return-person').click();
+      const returned = link.getBoundingClientRect();
+      results.push({
+        ...result,
+        returnedToVisibleLink: doc.activeElement === link && returned.top >= 0 && returned.bottom <= height,
+        returnPreservedCamera: camera() === originalCamera
+      });
+      if (results.length === 2) finishBrowserCheck(results);
+    } catch (error) {
+      failBrowserCheck(width + 'px: ' + error);
+    }
+  };
+  frame.src = ${JSON.stringify(pathToFileURL(graph.file).href)};
+  document.body.append(frame);
+}
+`));
+  assert.equal(rows.length, 2);
+  for (const { width, ...checks } of rows) {
+    for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, `${width}px ${name}`);
+  }
+});
 test('CLI is immutable, pins exact input bytes, denies private input before reads and rejects unsafe output', async t => {
   const f = fixture(t);
   const requestFile = path.join(f.folder, 'request.json');
