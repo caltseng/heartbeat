@@ -1,7 +1,7 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
-import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { GmailRow, GmailSource } from '../sources/gmail-metadata.ts';
 import type { ChartMember, ConnectionOptions, GroupThreadMetadata, MuseSource, PersonMember, Platform, TextObservations } from './connection-types.ts';
 import type { GraphChat } from './connection-types.ts';
 
@@ -274,10 +274,119 @@ function initials(label: string): string {
   return letters.join('').toLocaleUpperCase() || '?';
 }
 
-// Every sent row's sender is one of the owner's addresses, as are any the owner listed. Only addresses the owner wrote to
-// count as correspondents; received-only senders (often automated) stay hidden until the owner writes to them.
-// A message is one-to-one only when exactly one non-owner address, hidden ones included, is on it.
-function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = []) {
+const gmailMailbox = (address: string) =>
+  /@(?:gmail|googlemail)\.com$/i.test(address) ? mailboxKey(address) ?? address : address;
+
+function gmailMailboxConflicts(contacts?: readonly SavedContact[] | null) {
+  // Do not collapse distinct provider records even when they list the same mailbox.
+  const seen = new Set<string>(), conflicted = new Set<string>();
+  for (const contact of contacts ?? []) {
+    if (contact.idKind !== 'provider') continue;
+    const keys = new Set(contact.addresses.filter(address => address.type === 'email').map(address => gmailMailbox(address.value)));
+    for (const key of keys) {
+      if (seen.has(key)) conflicted.add(key);
+      seen.add(key);
+    }
+  }
+  return conflicted;
+}
+
+function gmailMailboxKey(conflicted?: ReadonlySet<string>) {
+  if (!conflicted?.size) return gmailMailbox;
+  return (address: string) => {
+    const key = gmailMailbox(address);
+    return conflicted.has(key) ? address : key;
+  };
+}
+
+function gmailAddressIndex(addresses: Iterable<string>, keyOf = gmailMailbox): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const address of addresses) {
+    const key = keyOf(address);
+    if (!index.has(key)) index.set(key, address);
+  }
+  return index;
+}
+
+function gmailParticipants(owner: Iterable<string>, keyOf = gmailMailbox) {
+  const owners = gmailAddressIndex(owner, keyOf);
+  const isOwner = (address: string) => owners.has(keyOf(address));
+  const nonOwner = (address: string | null): address is string => address !== null && !isOwner(address);
+  return {
+    isOwner,
+    roster(row: GmailRow) {
+      const visible = [...new Set([row.from, ...row.to, ...row.cc].filter(nonOwner))];
+      const count = new Set([...visible, ...(row.bcc ?? []).filter(nonOwner)].map(keyOf)).size;
+      return { visible, count };
+    }
+  };
+}
+
+function gmailCorrespondentLookup(correspondents: ReadonlySet<string>, keyOf: (address: string) => string,
+  participants: ReturnType<typeof gmailParticipants>, rows: readonly GmailRow[]) {
+  const addresses = new Map<string, string[]>();
+  for (const address of correspondents) {
+    const key = keyOf(address);
+    const aliases = addresses.get(key);
+    if (aliases) aliases.push(address);
+    else addresses.set(key, [address]);
+  }
+  const byThread = new Map<string, string[] | null>();
+  const threadKey = (row: GmailRow, address: string) => JSON.stringify([row.providerThreadId, keyOf(address)]);
+  for (const row of rows) {
+    if (!row.providerThreadId || row.direction !== 'sent' || row.timestamp === null ||
+      row.from === null || !participants.isOwner(row.from)) continue;
+    const byMailbox = new Map<string, string[]>();
+    for (const address of participants.roster(row).visible.filter(address => correspondents.has(address)).sort()) {
+      const key = threadKey(row, address);
+      const people = byMailbox.get(key);
+      if (people) people.push(address);
+      else byMailbox.set(key, [address]);
+    }
+    for (const [key, people] of byMailbox) {
+      const previous = byThread.get(key);
+      if (previous === undefined) byThread.set(key, people);
+      else if (previous && (previous.length !== people.length || previous.some((address, i) => address !== people[i])))
+        byThread.set(key, null);
+    }
+  }
+  const fallback = (row: GmailRow, address: string) => {
+    const matching = row.providerThreadId && byThread.get(threadKey(row, address));
+    if (matching) return matching;
+    const aliases = addresses.get(keyOf(address));
+    return aliases?.length === 1 ? aliases : [];
+  };
+  return {
+    addresses,
+    direct(row: GmailRow, visible: readonly string[]) {
+      const exact = visible.filter(address => correspondents.has(address)).sort();
+      return exact.length || !visible.length ? exact : fallback(row, visible[0]);
+    },
+    shared(row: GmailRow, address: string) {
+      if (correspondents.has(address)) return address;
+      const matches = fallback(row, address);
+      return matches.length === 1 ? matches[0] : address;
+    }
+  };
+}
+
+const gmailThreadKey = (people: readonly string[], direct: boolean) => `gmail-thread|${JSON.stringify([people, direct])}`;
+
+function gmailDirectLookup(owner: Iterable<string>, chats: ReadonlyMap<string, string> | undefined,
+  correspondents: ReadonlySet<string>, rows: readonly GmailRow[], keyOf = gmailMailbox) {
+  const participants = gmailParticipants(owner, keyOf);
+  const resolve = gmailCorrespondentLookup(correspondents, keyOf, participants, rows);
+  return (row: GmailRow) => {
+    const { visible, count } = participants.roster(row);
+    const people = count === 1 ? resolve.direct(row, visible) : [];
+    return { count, chat: row.direction !== 'unknown' && row.from !== null &&
+      (row.direction !== 'sent' || participants.isOwner(row.from)) && people.length ?
+      chats?.get(gmailThreadKey(people, true)) : undefined };
+  };
+}
+
+// Eligibility follows the mailbox, but the identity and review keys retain the raw address the owner wrote to.
+function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [], keyOf = gmailMailbox) {
   const accountConfirmed = gmail.accountEvidence === 'owner-confirmed' ||
     (gmail.accountEvidence === undefined && gmail.nativeProvenance === undefined && gmail.account !== null);
   const eligible = accountConfirmed && gmail.account !== null ?
@@ -285,22 +394,27 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   const sent = eligible.filter(row => row.direction === 'sent');
   const owner = new Set([...(gmail.account === null ? [] : [gmail.account]), ...ownerAddresses,
     ...sent.map(row => row.from).filter((address): address is string => address !== null)]);
-  const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !owner.has(a)));
+  const participants = gmailParticipants(owner, keyOf);
+  const { isOwner, roster } = participants;
+  const correspondents = new Set(sent.flatMap(row => [...row.to, ...row.cc]).filter(a => !isOwner(a)));
+  const resolve = gmailCorrespondentLookup(correspondents, keyOf, participants, sent);
   const hidden = new Set(eligible.flatMap(row => [row.from, ...row.to, ...row.cc])
-    .filter((address): address is string => address !== null)
-    .filter(a => !owner.has(a) && !correspondents.has(a)));
+    .filter((address): address is string => address !== null && !isOwner(address) && !resolve.addresses.has(keyOf(address)))
+    .map(keyOf));
   const threads = new Map<string, { key: string; people: string[]; direct: boolean; latest: string; dates: Set<string> }>();
   for (const row of eligible) {
     if (row.timestamp === null || row.from === null) continue;
-    const others = [...new Set([row.from, ...row.to, ...row.cc])]
-      .filter((address): address is string => address !== null && !owner.has(address)).sort();
-    const people = others.filter(a => correspondents.has(a));
+    const { visible, count } = roster(row);
+    const direct = count === 1;
+    const others = direct ? resolve.direct(row, visible) : [...new Set(visible.map(address => resolve.shared(row, address)))].sort();
+    const people = direct ? others : others.filter(a => correspondents.has(a));
     if (!people.length) continue;
-    const key = JSON.stringify(others), found = threads.get(key);
+    // Mailbox equivalence determines directness, not whether different saved address rosters can be merged.
+    const key = gmailThreadKey(others, direct), found = threads.get(key);
     if (found) {
       found.dates.add(row.timestamp);
       if (row.timestamp > found.latest) found.latest = row.timestamp;
-    } else threads.set(key, { key, people, direct: others.length === 1, latest: row.timestamp, dates: new Set([row.timestamp]) });
+    } else threads.set(key, { key, people, direct, latest: row.timestamp, dates: new Set([row.timestamp]) });
   }
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
@@ -308,4 +422,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
 export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   reviewAccountKey,
   messagesPersonName, messagesRosterKey, hasOwnerPhone, messagesOwnerPhones, messagesOwner,
-  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };
+  groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople, gmailDirectLookup,
+  gmailParticipants, gmailMailboxKey, gmailMailboxConflicts };

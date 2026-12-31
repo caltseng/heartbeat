@@ -164,7 +164,8 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   // Not rendered: the Google name (Contacts, latest Gmail header, Other contacts) for each email address that has one.
   addressNames?: Map<string, string>;
   // Not rendered: Messages conversation UI ID to graph chat ID, and group member linkage counts for the private report.
-  textThreadChats?: Map<string, string>; gmailDirect?: { owner: Set<string>; chats: Map<string, string> };
+  textThreadChats?: Map<string, string>;
+  gmailDirect?: { owner: Set<string>; correspondents: Set<string>; chats: Map<string, string>; mailboxConflicts: ReadonlySet<string> };
   messagesRoster?: ReadonlyMap<string, { nodeId: string; chatId: string }>;
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
