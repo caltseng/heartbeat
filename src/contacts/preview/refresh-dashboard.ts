@@ -1,6 +1,7 @@
 import { importContactCSV } from './contact-csv.ts';
 import { runRefreshSheetCLI } from '../sheet/refresh-sheet.ts';
 import { CollectionError, errorCode, requireValue, runCLI } from '../core/lib.ts';
+import { HELPER_OPEN_COMMAND, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { runPrivateRefresh } from './private-refresh.ts';
 import { convertRefreshRecipe } from './private-refresh-config.ts';
 
@@ -18,7 +19,8 @@ export function main() {
     requireValue(args.length === index + 2 && args[index] === '--config',
       'Usage: contacts:refresh -- [--rollback] [--standing-approval] --config <private refresh.json>');
     await runPrivateRefresh(args[index + 1], rollback ? 'rollback' : 'refresh', {}, standing ? 'standing' : 'owner');
-    process.stdout.write(rollback ? 'Private dashboard recovery verified.\n' : 'Private dashboard refresh and every target verified.\n');
+    process.stdout.write(rollback ? 'Private dashboard recovery verified.\n' :
+      `Private dashboard refresh and every target verified. Open ${TRIAGE_SYNC_ORIGIN}/ (or run ${HELPER_OPEN_COMMAND}).\n`);
     return 0;
   }, error => {
     process.stderr.write(error instanceof CollectionError ? `${error.message}\n` :

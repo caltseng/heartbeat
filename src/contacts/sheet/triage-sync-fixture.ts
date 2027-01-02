@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { CollectionError } from '../core/lib.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import type { EditStore } from './edit-store.ts';
-import type { HelperSession } from './helper-auth.ts';
 import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
 
 // Synthetic contacts only. A fake gwscli serves one in-memory tab, so no test reads or writes a real Sheet.
@@ -20,7 +19,7 @@ export const workbook = (values: unknown[][]) => Buffer.from(JSON.stringify({ sc
 export function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
-  edits?: EditStore; editStoreFile?: string; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
+  edits?: EditStore; editStoreFile?: string; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
   formula?: { row: number; column: number; value: string }; port?: number; initialValues?: unknown[][] } = {}) {
   const values = options.initialValues ?? rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   const columns = options.columns ?? 12;
@@ -126,13 +125,11 @@ export function fakeSheet(options: { mode?: WriteMode; failReads?: number; failW
     range: { qualified: `'Friends'' tab'!A1:${String.fromCharCode(64 + columns)}20`, columns, rows: 20 }, allowedOrigins: [PANEL],
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
-  const start = () => createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
-    mode: options.mode ?? 'single-writer', port: options.port ?? 0, session: options.session, ...(options.edits ? { edits: options.edits } : {}),
+  const start = (port = options.port ?? 0) => createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
+    mode: options.mode ?? 'single-writer', port, ...(options.edits ? { edits: options.edits } : {}),
     ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
   return { helper: start(), start, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; },
     widenGrid: () => { gridWidth++; }, setUnreachable: (value: boolean) => { unreachable = value; },
     setFailLaunch: (value: boolean) => { failLaunch = value; } };
 }
-
-export const SECRETS = { token: 'k'.repeat(43), cookieSecret: 'c'.repeat(43) };

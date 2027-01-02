@@ -25,7 +25,7 @@ import { projectPreviewSheet, sheetAliasRevision } from '../src/contacts/model/p
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
 import { buildCoverageLedger } from '../src/contacts/preview/coverage-ledger.ts';
-import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY,
+import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, HELPER_OPEN_COMMAND, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY,
   TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
@@ -293,9 +293,11 @@ export async function openPage(browser: Browser, url: string, width: number, hei
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   await browser.send('Page.enable', {}, sessionId);
   await browser.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
-  if (offline) {
+  // Pages opened as files look for the live app; never let a fixture reach the owner's running helper.
+  if (offline || url.startsWith('file:')) {
     await browser.send('Network.enable', {}, sessionId);
-    await browser.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] }, sessionId);
+    await browser.send('Network.setBlockedURLs', { urls: offline ? ['http://*', 'https://*', 'ws://*', 'wss://*'] :
+      [TRIAGE_SYNC_ORIGIN + '/*'] }, sessionId);
   }
   if (init) await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: init }, sessionId);
   await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: deviceScale, mobile: false }, sessionId);
@@ -575,15 +577,12 @@ function tagPolishShots(page: string): Shot[] {
     if ($('tag-sync-banner').hidden || document.body.innerText.split(mode).length !== 2) {
       throw new Error('Sheet status is missing or repeated.');
     }
-    const credentials = $('tag-sync-credentials');
-    if (credentials.hidden !== ('${kind}' === 'waiting-for-approval') ||
-        credentials.open !== ('${kind}' === 'token')) {
-      throw new Error('The helper key controls do not match this Sheet state.');
+    if ($('tag-sync-start').hidden !== !['absent', 'closed'].includes('${kind}')) {
+      throw new Error('The setup link does not match this Sheet state.');
     }
   `;
   const target = { spreadsheetId: 'example-sheet', selectedTab: 'Contacts' };
   const helper = (writes: boolean) => `
-    localStorage.setItem(${json(TRIAGE_SYNC_KEY)}, 'fictional-screenshot-helper-key');
     window.fetch = async url => {
       if (url === ${json(`${TRIAGE_SYNC_ORIGIN}/v1/status`)}) {
         return Response.json(${json({ kind: 'heartbeat-triage-sync', ...target, writes })});
@@ -781,24 +780,23 @@ function tagPolishShots(page: string): Shot[] {
       $('tag-sheet-saving').open = true;
       if ($('tag-sync-banner').hidden || $('tag-sync-banner').dataset.state !== 'unknown' ||
           $('tag-sync-message').textContent !== 'Checking Sheet connection…' ||
-          !$('tag-sync-credentials').hidden || !$('tag-sync-start').hidden || !$('tag-sync-retry').hidden) {
+          !$('tag-sync-start').hidden || !$('tag-sync-retry').hidden) {
         const seen = { hidden: $('tag-sync-banner').hidden, state: $('tag-sync-banner').dataset.state,
-          message: $('tag-sync-message').textContent, credentials: !$('tag-sync-credentials').hidden,
+          message: $('tag-sync-message').textContent,
           start: !$('tag-sync-start').hidden, retry: !$('tag-sync-retry').hidden };
         throw new Error('The Sheet helper status is blank or shows controls while checking: ' + JSON.stringify(seen));
       }
     `, undefined, `
-      localStorage.setItem(${json(TRIAGE_SYNC_KEY)}, 'fictional-screenshot-helper-key');
       window.fetch = async () => new Promise(() => {});
     `],
-    ['tag-sheet-setup', sheetStatus('token')],
+    ['tag-sheet-setup', sheetStatus('absent')],
     ['tag-sheet-ready', sheetStatus('ready'), undefined, helper(true)],
     ['tag-sheet-restarted', `
       await waitFor(() => $('tag-sync-banner').dataset.state === 'ready');
       window.fetch = async () => Response.json({}, { status: 401 });
       window.dispatchEvent(new Event('focus'));
-      ${sheetStatus('token')}
-      if ($('tag-sync-message').textContent !== 'Reconnect to save to the Sheet.') {
+      ${sheetStatus('closed')}
+      if ($('tag-sync-message').textContent !== 'Open Heartbeat to save to the Sheet.') {
         throw new Error('Returning to Tag did not show the restarted helper.');
       }
     `, undefined, helper(true)],
@@ -1246,8 +1244,15 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!card?.querySelector('.link-question')?.textContent.startsWith('No Sheet match suggested for ')||
         card.querySelector('[data-confirm]'))
         throw Error('Rejected contact is still offered as a match');` },
+    { page: recovery, name: 'save-recovery-file-copy', script: `(async()=>{
+        const text=()=>document.querySelector('.edit-store-banner p')?.textContent;
+        for(let i=0;i<100&&!text()?.includes(${json(HELPER_OPEN_COMMAND)});i++)await new Promise(done=>setTimeout(done,50));
+        if(!text()?.startsWith('Read-only because Heartbeat isn’t running.')||!text().includes(${json(HELPER_OPEN_COMMAND)}))
+          throw Error('Missing how to start Heartbeat: '+text());
+      })()` },
     { page: recovery, name: 'save-recovery-legacy-copy',
-      init: `localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
+      init: `window.fetch=async()=>Response.json({error:'token'},{status:401});
+        localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
         JSON.stringify({base:[],tags:['Climbing gym']}));`,
       script: `const banner=document.querySelector('.edit-store-banner');
         if(document.getElementById('workspace-save-label').textContent!=='Read-only copy'||

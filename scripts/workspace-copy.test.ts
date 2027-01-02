@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
+import { TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { BUSINESS_CONFLICT_MESSAGE } from '../src/contacts/sheet/triage-sync.ts';
 import { fictionalReachOutClock, fictionalReviewVariant, openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
 import { findBrowser } from './fixtures.ts';
@@ -56,7 +56,6 @@ const checkInlineStyles = `[...document.querySelectorAll('[style]')]
   .map(node => node.outerHTML.split('>')[0])`;
 
 const fictionalSheetConflict = `
-  localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY)}, 'fictional-copy-test-key');
   window.fetch = async (url, options) => {
     const { target } = window.heartbeatTriageSyncBridge;
     if (url === ${JSON.stringify(TRIAGE_SYNC_ORIGIN + '/v1/status')})

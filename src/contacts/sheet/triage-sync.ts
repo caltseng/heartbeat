@@ -12,13 +12,12 @@ import { withCreatedContacts, withFaithData, withHelperUI, type FaithData } from
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
   MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN, isFormattedChristianStatus,
   isLegacyChristianStatus, isMergedRow, parseChristianStatus, parseFriendshipTags } from '../model/sheet-tables.ts';
-import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
+import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
   EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
 import { prepareFriendshipTagPlanner, type planFriendshipTags, friendshipTagReadback, sameTags, columnName } from './friendship-tags.ts';
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
-import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
-  type HelperSecrets } from './helper-auth.ts';
+import { isNavigation, isSameOrigin, newKey, validKey } from './helper-auth.ts';
 import { createSaveLog, MAX_SAVES, openMergeLog, sameCell, UNDO_MOVED_MESSAGE, UNDO_PENDING_MESSAGE,
   undoMoved, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
 import { createdRowUnchanged, planCreateContact } from './helper-create-contact.ts';
@@ -61,8 +60,6 @@ type Receipt = (entry: Record<string, unknown>) => void;
 interface Dependencies {
   execute?: Execute; now?: () => string; sleep?: (ms: number) => Promise<void>; token?: string; port?: number; mode?: WriteMode;
   receipt?: Receipt; write?: (args: string[]) => Promise<void>; edits?: EditStore;
-  // Browser pairing. With a session, pages need its cookie and the API accepts the cookie same-origin instead of the key.
-  session?: HelperSession;
 }
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
@@ -338,21 +335,6 @@ function cellArgs(spreadsheetId: string, cells: { sheetId: number; row: number; 
       columnIndex: cell.column }, fields: 'userEnteredValue', rows: [{ values: [{ userEnteredValue }] }] } })}`);
   }
   return args;
-}
-
-const PAIRING_STYLE = 'body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;color:#1f2328}' +
-  'code{background:#f6f8fa;padding:.1rem .3rem;border-radius:4px}';
-// Shown instead of a page when this browser has not opened a connection link yet. It names no secret.
-function pairingPage(res: http.ServerResponse, status: number, message: string) {
-  const body = Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" ` +
-    `content="width=device-width,initial-scale=1"><title>Connect Heartbeat</title><style>${PAIRING_STYLE}</style></head><body>` +
-    `<h1>Connect Heartbeat</h1><p>${message}</p><p>Open the connection link once in this browser. To get a new link, run ` +
-    `<code>npm run contacts:sheet-helper -- pair</code> in the Heartbeat folder.</p></body></html>`);
-  const styleHash = crypto.createHash('sha256').update(PAIRING_STYLE).digest('base64');
-  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'content-length': body.length, 'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'referrer-policy': 'no-referrer',
-    'content-security-policy': `default-src 'none'; style-src 'sha256-${styleHash}'; frame-ancestors 'self'` });
-  res.end(body);
 }
 
 export function createTriageSync(config: SyncConfig, dependencies: Dependencies = {}) {
@@ -709,7 +691,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   let faith: FaithData | null | undefined;
-  // Paired pages only; built from the private Sheet snapshot this helper already holds.
+  // Served pages only; built from the private Sheet snapshot this helper already holds.
   function faithData() {
     if (faith !== undefined) return faith;
     try {
@@ -1105,8 +1087,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       ...(applied && created ? { removedContactId } : {}) };
   }
 
-  const session = dependencies.session;
-  const token = session?.token ?? dependencies.token ?? crypto.randomBytes(32).toString('base64url');
+  const token = dependencies.token ?? newKey();
   let householdGeneration = crypto.randomUUID();
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => {}); return next; };
@@ -1120,14 +1101,14 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   // Published pages are read-only and served only by exact allowlisted name, to the helper's own host, and never into another
   // site's frame. Top-level navigation is always allowed (it cannot read the response); other cross-site requests are refused.
-  // With browser pairing, pages need the session cookie; `/` opens the home page and `/pair` spends a one-time link.
+  // `/` opens the home page.
   function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, port: number, url: string) {
     const pathname = url.split('?')[0];
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN',
       'referrer-policy': 'no-referrer' };
     const plain = (status: number) => {
       res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', ...headers });
-      res.end(status === 404 ? 'Not found' : status === 401 ? 'Not connected' : 'Forbidden');
+      res.end(status === 404 ? 'Not found' : 'Forbidden');
     };
     const site = req.headers['sec-fetch-site'];
     if (req.headers.host !== `127.0.0.1:${port}` ||
@@ -1139,22 +1120,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       res.end();
       return;
     }
-    if (session && pathname === PAIR_PATH) {
-      const code = new URLSearchParams(url.slice(pathname.length)).get('code');
-      if (req.method === 'GET' && session.redeem(code)) {
-        res.writeHead(303, { location: '/dashboard.html', 'set-cookie': session.cookie(), ...headers });
-        res.end();
-      } else pairingPage(res, 403, 'This connection link was already used or has expired.');
-      return;
-    }
     // Pages by exact name; linked photos only as `photos/<plain name>.png|.jpg|.webp`, the names the publish step writes.
     const photo = /^\/photos\/([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(png|jpg|webp))$/.exec(pathname);
     const name = photo ? `photos/${photo[1]}` : pathname.slice(1);
     if (!photo && !TRIAGE_SYNC_PAGES.includes(name)) { plain(404); return; }
-    if (session && !session.paired(req)) {
-      if (photo) plain(401); else pairingPage(res, 401, 'This browser isn\u2019t connected to Heartbeat yet.');
-      return;
-    }
     let bytes: Buffer;
     try {
       bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
@@ -1184,9 +1153,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const origin = req.headers.origin;
     const host = req.headers.host === `127.0.0.1:${port}`;
     const allowed = host && typeof origin === 'string' && origins.has(origin);
-    // Pages served above call the API same-origin: browsers send their own Origin on POST and none on GET.
-    const sameOrigin = host && (origin === `http://127.0.0.1:${port}` ||
-      origin === undefined && req.headers['sec-fetch-site'] === 'same-origin');
+    const sameOrigin = isSameOrigin(req, port);
     const cors = allowed ? { 'access-control-allow-origin': origin } : {};
     const send = (status: number, value: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'Origin',
@@ -1202,8 +1169,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       res.end();
       return;
     }
-    // A paired browser's own pages need no key; every other caller (including other allowed origins) still sends it.
-    if (!validToken(req.headers[TRIAGE_SYNC_TOKEN_HEADER]) && !(sameOrigin && session?.paired(req))) {
+    // The helper's own pages need no key; every other allowed origin, including file pages (`null`), still sends it.
+    if (!sameOrigin && !validToken(req.headers[TRIAGE_SYNC_TOKEN_HEADER])) {
       send(401, { error: 'token' });
       return;
     }
@@ -1378,11 +1345,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 }
 
 const USAGE = `Usage: ${TRIAGE_SYNC_COMMAND}`;
-// The background service passes a private file holding its key and cookie secret, so both survive restarts.
-function loadSecrets(file: string): HelperSecrets {
-  const value = decodeJSON(readPrivateFile(file, MAX_CONFIG_BYTES, 'Choose the private helper service file.'), 'Helper service file');
-  requireValue(validSecrets(value), 'The helper service file has no valid key.', 'invalid_input');
-  return { token: value.token, cookieSecret: value.cookieSecret };
+// The background service passes its private file, so its key survives restarts. Older files also hold an unused cookie secret.
+export function loadKey(file: string): string {
+  const value = decodeJSON(readPrivateFile(file, MAX_CONFIG_BYTES, 'Choose the private helper service file.'), 'Helper service file') as { token?: unknown } | null;
+  const key = value?.token;
+  requireValue(validKey(key), 'The helper service file has no valid key.', 'invalid_input');
+  return key;
 }
 export function main() {
   return runCLI(async () => {
@@ -1392,7 +1360,7 @@ export function main() {
     requireValue(flags.has('--config'), USAGE, 'invalid_arguments');
     const config = loadConfig(flags.get('--config'));
     const service = flags.has('--secrets');
-    const helper = createTriageSync(config, service ? { session: createHelperSession(loadSecrets(flags.get('--secrets'))) } : {});
+    const helper = createTriageSync(config, service ? { token: loadKey(flags.get('--secrets')) } : {});
     helper.check();
     try { await helper.listen(); }
     catch (error) {
@@ -1401,12 +1369,11 @@ export function main() {
         `Port ${TRIAGE_SYNC_PORT} is in use; another triage sync helper may already be running.`);
     }
     if (service) process.stdout.write(`${new Date().toISOString()} Heartbeat Sheet helper is running at ` +
-      `http://127.0.0.1:${TRIAGE_SYNC_PORT}/ (${helper.mode === 'single-writer' ? 'saves to the Sheet' : 'Sheet writes off'}).\n`);
+      `${TRIAGE_SYNC_ORIGIN}/ (${helper.mode === 'single-writer' ? 'saves to the Sheet' : 'Sheet writes off'}).\n`);
     else {
-      const link = `http://127.0.0.1:${TRIAGE_SYNC_PORT}/triage.html#${TRIAGE_SYNC_FRAGMENT}=${helper.token}`;
       process.stdout.write(`Heartbeat triage sync is listening on 127.0.0.1:${TRIAGE_SYNC_PORT} for one Sheet tab.\n` +
-        `Open triage from this link so it can save to your Sheet (the helper serves the published pages read-only):\n${link}\n` +
-        `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
+        `Open Heartbeat in any browser on this PC: ${TRIAGE_SYNC_ORIGIN}/\n` +
+        (config.allowedOrigins?.length ? `Pages on your allowedOrigins must send this key: ${helper.token}\n` : '') +
         `Drafts and review choices are kept in ${config.editStoreFile}. For earlier drafts in read-only copies, choose Move to Heartbeat.\n` +
         (helper.mode === 'single-writer' ? 'Changes are read back after each batch. ' +
           `Prior cell values are kept in ${config.receiptFile}.\n` :

@@ -38,7 +38,6 @@ Chat count opens names; **?** opens shortcuts. Review household offers and Chris
 ![Choosing a tag in Quick tag](../assets/gifs/quick-tag.gif)
 
 Tabs share drafts and Undo. Sheet status handles setup, approval and retry. Tag rechecks the helper on return.
-**Use a different helper key** switches keys between batches. Finishing queues terminal approval when Sheet saving is on.
 **Prepare Sheet changes** only downloads a private review file.
 
 ## Suggestions

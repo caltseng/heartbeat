@@ -1,8 +1,7 @@
 # Save changes to your Sheet
 
-Make contact changes in the Heartbeat dashboard. The **Sheet helper** saves
-them to the Sheet and starts at Windows sign-in. See **Sources → Where changes
-are saved**.
+The **Sheet helper** serves the dashboard, saves your changes to the Sheet and
+starts at Windows sign-in.
 
 ## Set it up once
 
@@ -16,9 +15,10 @@ are saved**.
    npm run contacts:sheet-helper -- install --config "<private triage-sync.json>"
    ```
 
-4. Open **Connect Heartbeat** once in each browser or app panel. Then use
-   <http://127.0.0.1:47613/>. For a new connection link, run
-   `npm run contacts:sheet-helper -- pair`.
+4. Open <http://127.0.0.1:47613/> in any browser on this PC, or run
+   `npm run contacts:sheet-helper -- open`.
+
+Anyone using this PC can read and change your dashboard. Other websites can't.
 
 ## Check, stop or remove it
 
@@ -71,8 +71,8 @@ want to retain. The helper also supports the old JSON layout on the backup tab.
 
 ## Without the helper
 
-Other copies are read-only. **Open in Heartbeat** to edit or **Move to Heartbeat**
-to recover drafts. Keep browser data until drafts move.
+Page files open the live app, or stay read-only until you start it. **Move to
+Heartbeat** recovers older drafts; keep browser data until then.
 
 To apply downloaded **Prepare Sheet changes** by hand:
 

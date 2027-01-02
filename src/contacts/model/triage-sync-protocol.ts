@@ -4,9 +4,8 @@ export const TRIAGE_SYNC_PORT = 47613;
 export const TRIAGE_SYNC_ORIGIN = `http://127.0.0.1:${TRIAGE_SYNC_PORT}`;
 export const TRIAGE_SYNC_TOKEN_HEADER = 'x-heartbeat-sync-token';
 export const TRIAGE_SYNC_COLUMN_APPROVAL_HEADER = 'x-heartbeat-column-approval';
+// Prefix for each browser's own Sheet-saving state (pauses and unconfirmed household saves).
 export const TRIAGE_SYNC_KEY = 'heartbeat.triageSync.v1';
-// The helper prints triage.html#heartbeat-sync=<token>; the page keeps the token and removes it from the address bar.
-export const TRIAGE_SYNC_FRAGMENT = 'heartbeat-sync';
 export const QUICK_TAG_HASH = '#quick-tag';
 export const TRIAGE_SYNC_MAX_CHANGES = 200;
 export const TRIAGE_SYNC_MAX_BODY_BYTES = 1024 * 1024;
@@ -15,10 +14,12 @@ export const TRIAGE_SYNC_DEBOUNCE_MS = 3000;
 // page requests to loopback from other origins, so triage opened from the helper's own origin calls the API same-origin.
 export const TRIAGE_SYNC_PAGES: readonly string[] = ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'triage.html',
   'link-people.html'];
+// Starts the helper if needed and opens the live app.
+export const HELPER_OPEN_COMMAND = 'npm run contacts:sheet-helper -- open';
 export const TRIAGE_SYNC_COMMAND = 'npm run contacts:triage-sync -- --config "<private triage-sync.json>"';
 
 // Owner edits live in the helper's private edit store; pages keep browser storage only as a cache of it.
-// Every `heartbeat.` key is an owner edit except this browser's own helper key, Sheet-sync pause, edit-store markers and
+// Every `heartbeat.` key is an owner edit except this browser's own Sheet-sync pause, edit-store markers and
 // view preferences (dismissed chart notes, showing older contacts or unsaved numbers), which stay per browser and work
 // in read-only copies.
 export const EDIT_STORE_PATH = '/v1/edits';

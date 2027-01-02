@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { findBrowser } from '../../../scripts/fixtures.ts';
@@ -10,9 +11,8 @@ import { errorCode, CollectionError, REPO_ROOT, scriptHash } from '../core/lib.t
 import { READ_FIELDS, writeGwscli } from './triage-sync.ts';
 import { UNDO_MOVED_MESSAGE, undoMoved, type SavedCell } from './helper-saves.ts';
 import { openEditStore, replayEditJournal } from './edit-store.ts';
-import { createHelperSession, mintPairingCode } from './helper-auth.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
-  EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
+  EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, HELPER_OPEN_COMMAND, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { parseGwscli } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -23,7 +23,7 @@ import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { EDIT_STORE_SCRIPT } from '../preview/edit-store-client.ts';
 import { HELPER_UI_SCRIPT, HELPER_UI_STYLE, withHelperUI } from '../preview/helper-ui.ts';
-import { fakeSheet, HEADERS, ID, NOW, PANEL, rows, SECRETS, SHEET_GRID_ID, STATUS, TAB, TAGS, workbook } from './triage-sync-fixture.ts';
+import { fakeSheet, HEADERS, ID, NOW, PANEL, rows, SHEET_GRID_ID, STATUS, TAB, TAGS, workbook } from './triage-sync-fixture.ts';
 
 const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 3, dataClass: 'private',
   kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB, idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64),
@@ -565,7 +565,7 @@ function request(port: number, options: { method?: string; path?: string; header
   });
 }
 
-test('the helper listens on loopback only and requires an allowed origin, its host and its per-run key', async t => {
+test('the helper listens on loopback only and requires its host and, from other allowed origins, its key', async t => {
   const sheet = fakeSheet();
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
@@ -601,7 +601,7 @@ test('the helper listens on loopback only and requires an allowed origin, its ho
 });
 
 // Exactly the headers given, so a test can omit Origin or the key the way a browser would.
-function rawRequest(port: number, method: string, urlPath: string, headers: Record<string, string>) {
+function rawRequest(port: number, method: string, urlPath: string, headers: Record<string, string>, body?: string) {
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { host: `127.0.0.1:${port}`, ...headers } }, res => {
       let text = '';
@@ -610,9 +610,10 @@ function rawRequest(port: number, method: string, urlPath: string, headers: Reco
       res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text }));
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
+const NAVIGATE = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
 
 test('a competing helper cannot compact a live journal or lose an acknowledged edit', async t => {
   const editStoreFile = path.join(tempFolder(t, 'heartbeat-journal-owner-synthetic-'), 'edits.jsonl');
@@ -751,22 +752,57 @@ test('the helper adds Recent saves and household editing to the pages it serves,
   assert.doesNotMatch(HELPER_UI_SCRIPT, /eval\(|XMLHttpRequest|https:|sessionStorage/);
 });
 
-test('pages served by the helper call its API same-origin, still with the per-run key; cross-origin rules are unchanged', async t => {
-  const sheet = fakeSheet();
+test('any browser uses the helper’s own pages without a cookie or key, and every other site stays out', async t => {
+  const folder = publishFolder(t);
+  const sheet = fakeSheet({ triageFile: path.join(folder, 'triage.html'),
+    edits: openEditStore(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl')) });
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
   const self = `http://127.0.0.1:${port}`, key = { [TRIAGE_SYNC_TOKEN_HEADER]: 'k'.repeat(43) };
-  const viaFetch = await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin', ...key });
+  // Top-level navigation from anywhere (an app panel, a bookmark, another tab) opens the page; it can't read it cross-site.
+  for (const site of ['none', 'cross-site', 'same-site', 'same-origin']) for (const page of TRIAGE_SYNC_PAGES) {
+    const opened = await rawRequest(port, 'GET', `/${page}`, { 'sec-fetch-site': site, ...NAVIGATE });
+    assert.deepEqual([opened.status, opened.headers['set-cookie'], opened.headers['x-frame-options']], [200, undefined, 'SAMEORIGIN'], `${site} ${page}`);
+  }
+  assert.equal((await rawRequest(port, 'GET', '/triage.html', { ...NAVIGATE, cookie: 'heartbeat_helper=' + 'a'.repeat(24) + '.' + 'b'.repeat(43) })).status,
+    200, 'an old pairing cookie is ignored');
+  assert.equal((await rawRequest(port, 'GET', '/pair?code=old', NAVIGATE)).status, 404);
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate',
+    'sec-fetch-dest': 'iframe' }, { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image' }])
+    for (const target of ['/triage.html', '/photos/profile-photo-synthetic.png'])
+      assert.equal((await rawRequest(port, 'GET', target, headers)).status, 403, target + JSON.stringify(headers));
+
+  const viaFetch = await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin' });
   assert.equal(viaFetch.status, 200);
   assert.equal(JSON.parse(viaFetch.body).kind, 'heartbeat-triage-sync');
   assert.equal(viaFetch.headers['access-control-allow-origin'], undefined);
-  assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: self, ...key })).status, 200);
-  assert.equal((await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin' })).status, 401, 'no key');
-  assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: self })).status, 401, 'no key');
+  assert.equal((await rawRequest(port, 'GET', '/v1/saves', { origin: self })).status, 200);
+  assert.equal((await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin', [TRIAGE_SYNC_TOKEN_HEADER]: 'old' })).status, 200,
+    'a key saved by an older page is ignored');
+  const json = { 'content-type': 'application/json' };
+  const saved = await rawRequest(port, 'POST', '/v1/changes', { origin: self, 'sec-fetch-site': 'same-origin', ...json }, JSON.stringify(body([ada])));
+  assert.deepEqual([saved.status, JSON.parse(saved.body).results[0].state], [200, 'saved']);
+  const edit = JSON.stringify({ key: 'heartbeat.reachOut.v1', value: '[]', expected: null });
+  assert.equal((await rawRequest(port, 'POST', EDIT_STORE_PATH, { origin: self, 'sec-fetch-site': 'same-origin', ...json }, edit)).status, 200);
+  assert.equal(JSON.parse((await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin' })).body).revision, 1);
+
   assert.equal((await rawRequest(port, 'GET', '/v1/status', key)).status, 403, 'a request without any origin evidence stays refused');
   for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://example.invalid' }, { origin: `http://localhost:${port}` },
-    { origin: self, host: `localhost:${port}` }, { 'sec-fetch-site': 'same-origin', host: `localhost:${port}` }])
-    assert.equal((await rawRequest(port, 'GET', '/v1/status', { ...headers, ...key })).status, 403, JSON.stringify(headers));
+    { origin: `https://127.0.0.1:${port}` }, { origin: 'http://127.0.0.1:1' }, { 'sec-fetch-site': 'none', ...NAVIGATE },
+    { origin: self, 'sec-fetch-site': 'cross-site' }, { origin: self, 'sec-fetch-site': 'same-site' },
+    { origin: self, host: `localhost:${port}` }, { 'sec-fetch-site': 'same-origin', host: `localhost:${port}` },
+    { origin: self, host: 'rebound.example.invalid' }, { origin: 'http://rebound.example.invalid', host: 'rebound.example.invalid', 'sec-fetch-site': 'same-origin' }])
+    for (const [method, target] of [['GET', '/v1/status'], ['GET', '/v1/saves'], ['GET', EDIT_STORE_PATH], ['POST', EDIT_STORE_PATH], ['POST', '/v1/changes']]) {
+      const refused = await rawRequest(port, method, target, { ...json, ...headers, ...key }, method === 'POST' ? edit : undefined);
+      assert.deepEqual([refused.status, refused.headers['access-control-allow-origin']], [403, undefined], `${method} ${target} ${JSON.stringify(headers)}`);
+    }
+  // File pages and sandboxed frames send `null`. Without the key they learn only that the helper is running.
+  for (const origin of ['null', PANEL]) for (const site of [undefined, 'cross-site', 'same-origin'])
+    for (const [method, target] of [['GET', '/v1/status'], ['GET', '/v1/saves'], ['GET', EDIT_STORE_PATH], ['POST', EDIT_STORE_PATH], ['POST', '/v1/changes']]) {
+      const refused = await rawRequest(port, method, target, { ...json, origin, ...(site ? { 'sec-fetch-site': site } : {}) }, method === 'POST' ? edit : undefined);
+      assert.deepEqual([refused.status, refused.body], [401, '{"error":"token"}'], `${origin} ${method} ${target}`);
+    }
+  assert.equal(JSON.parse((await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin' })).body).revision, 1, 'refused writes changed nothing');
   assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: PANEL, ...key })).headers['access-control-allow-origin'], PANEL);
 });
 
@@ -789,7 +825,7 @@ test('owner edits are stored by the helper for its own pages only, survive a res
   assert.deepEqual((await call('GET', `${EDIT_STORE_PATH}?since=0`)).body, { kind: 'heartbeat-edits',
     importVersion: EDIT_STORE_IMPORT_VERSION, revision: 1, changes: { [key]: '{"a":1}' } });
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'heartbeat.triageSync.v1', value: 'x', expected: null })).status, 400,
-    'the helper key stays in each browser');
+    'Sheet-saving state stays in each browser');
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'other', value: 'x', expected: null })).status, 400);
   const olderImport = await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'old-browser', entries: { 'heartbeat.reachOut.v1': '[]', other: 'x' } });
   assert.equal(olderImport.status, 409, 'older pages must not mistake an incomplete import for success');
@@ -797,11 +833,10 @@ test('owner edits are stored by the helper for its own pages only, survive a res
   const imported = await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { [key]: 'older', 'heartbeat.reachOut.v1': '[]' } });
   assert.deepEqual([imported.status, imported.body.added, imported.body.kept], [200, 1, 1]);
   assert.equal((await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { 'heartbeat.linkPeople.v1': '{}' } })).body.already, true);
-  // Other origins, even ones allowed to sync to the Sheet, and requests without the key never reach the store.
+  // Other origins, even ones allowed to sync to the Sheet, never reach the store.
   for (const headers of [{ origin: PANEL }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' }])
     assert.equal((await call('GET', EDIT_STORE_PATH, undefined, headers)).status, 403, JSON.stringify(headers));
-  assert.equal((await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin' })).status, 401);
-  const sameOriginGet = await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin', [TRIAGE_SYNC_TOKEN_HEADER]: 'k'.repeat(43) });
+  const sameOriginGet = await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin' });
   assert.equal(sameOriginGet.status, 200, 'same-origin GET has no Origin');
   await sheet.helper.close();
   const restarted = openEditStore(file).snapshot();
@@ -814,7 +849,7 @@ test('owner edits are stored by the helper for its own pages only, survive a res
     'a helper without an edit store keeps its pages read-only');
 });
 
-test('triage opened from the helper link connects same-origin and imports drafts saved on another page origin', async t => {
+test('triage opened from the helper connects without a key and imports drafts saved on another page origin', async t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = publishFolder(t);
@@ -842,14 +877,12 @@ helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
   // The harness is a synthetic page in the publish folder, so it shares the helper's origin and may frame triage.
   runChecks(path.join(folder, 'sources.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
-let phase=0;const checks={};
+const checks={};
 const settle=(win,done,tries=0)=>{const state=win.document.getElementById('tag-sync-banner').dataset.state;
-if(['token','read-only','ready','absent','other'].includes(state)||tries>200)done(state);else setTimeout(()=>settle(win,done,tries+1),25);};
+if(['closed','read-only','ready','absent','other'].includes(state)||tries>200)done(state);else setTimeout(()=>settle(win,done,tries+1),25);};
 frame.onload=()=>{const win=frame.contentWindow,doc=frame.contentDocument,$=id=>doc.getElementById(id);
-if(phase===0){win.localStorage.clear();settle(win,state=>{checks.withoutKey=state==='token';
-phase=1;frame.src='triage.html?opened=1#heartbeat-sync=${'k'.repeat(43)}';});return;}
-if(phase===1){settle(win,state=>{checks.sameOrigin=win.location.origin===location.origin&&state==='read-only';
-checks.keyRemovedFromAddress=!win.location.hash.includes('heartbeat-sync');
+settle(win,state=>{checks.sameOrigin=win.location.origin===location.origin&&state==='read-only';
+checks.noKeyPrompt=!/connection key/i.test(doc.body.textContent);
 win.heartbeatLoadFriendshipTagChanges(${JSON.stringify(JSON.stringify(draft))});
 checks.imported=$('tag-status').textContent.startsWith('Restored 1 change')&&
 (changes=>changes.length===1&&changes[0].contactId==='contact-a'&&changes[0].after.join()==='Work')(win.heartbeatFriendshipTagChanges().changes);
@@ -858,7 +891,7 @@ checks.linksStayOnOrigin=links.every(a=>new URL(a.href).origin===location.origin
 const local=[...new Set(links.filter(a=>new URL(a.href).origin===location.origin).map(a=>a.href.split('#')[0]))];
 checks.linkPeopleLinked=local.some(href=>href.endsWith('/link-people.html'));
 Promise.all(local.map(href=>fetch(href).then(response=>response.ok))).then(ok=>{checks.linksServed=ok.every(Boolean);
-finishBrowserCheck(checks);});});}};
+finishBrowserCheck(checks);});});};
 frame.src='triage.html';document.body.append(frame);
 `, `http://127.0.0.1:${port}/sources.html`);
 });
@@ -867,8 +900,7 @@ test('helper-managed Reach out uses the shared save status and restores choices 
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), editsFile = path.join(folder, 'synthetic-edits.jsonl');
   const edits = openEditStore(editsFile);
-  const { helper, values, writes } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits,
-    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  const { helper, values, writes } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits });
   values[1][3] = '[{"label":"Home","value":"ada@example.invalid"}]';
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
@@ -883,7 +915,7 @@ test('helper-managed Reach out uses the shared save status and restores choices 
   try {
     const origin = `http://127.0.0.1:${port}`;
     await withBrowser(async browser => {
-      const home = await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      const home = await openPage(browser, `${origin}/`, 900, 800);
       let sessionId = home.sessionId;
       const run = async (expression: string) => {
         const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId);
@@ -951,7 +983,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
   const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits, receiptFile: path.join(folder, 'receipts.jsonl'), columns: 14, gridWidth: 14,
-    session: createHelperSession(SECRETS, () => Date.parse(NOW)), port: Number(new URL(TRIAGE_SYNC_ORIGIN).port) });
+    port: Number(new URL(TRIAGE_SYNC_ORIGIN).port) });
   values[1][2] = '[{"givenName":"Ada"}]';
   values[1][4] = '[{"label":"Home","value":"+12025550110"}]';
   values[2][4] = '[{"label":"Mobile","value":"+12025550110"}]';
@@ -970,7 +1002,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
   try {
     const origin = `http://127.0.0.1:${port}`;
     await withBrowser(async browser => {
-      const home = await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      const home = await openPage(browser, `${origin}/`, 900, 800);
       await browser.send('Target.closeTarget', { targetId: home.targetId });
       let { sessionId } = await openPage(browser, `${origin}/people.html`, 900, 800);
       const run = async (expression: string) => {
@@ -1020,22 +1052,16 @@ test('a Sheet merge applies in place without locking pages, and the Review links
   } finally { await helper.close(); }
 });
 
-const NAVIGATE = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
-const cookieOf = (response: { headers: http.IncomingHttpHeaders }) => String(response.headers['set-cookie']?.[0] ?? '').split(';')[0];
-
-test('a read-only hosted copy reports a partial transfer through a real paired browser window', async t => {
+test('a read-only hosted copy reports a partial transfer through a real browser window', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), editsFile = path.join(folder, 'move-test-edits.jsonl');
-  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits: openEditStore(editsFile),
-    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits: openEditStore(editsFile) });
   const port = await helper.listen();
   t.after(() => helper.close());
   const origin = `http://127.0.0.1:${port}`;
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [] });
-  // Pairing needs a landing document, not a second running workspace with its own pollers.
-  fs.writeFileSync(path.join(folder, 'dashboard.html'), '<!doctype html><title>Paired</title>');
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
   // Rewrite only the preview fixture's destination and its matching CSP hash so it opens the isolated helper.
   const script = EDIT_STORE_SCRIPT.replace(JSON.stringify(TRIAGE_SYNC_ORIGIN), JSON.stringify(origin));
@@ -1046,7 +1072,6 @@ test('a read-only hosted copy reports a partial transfer through a real paired b
   const previewOrigin = `http://localhost:${(preview.address() as { port: number }).port}`;
   const key = 'heartbeat.reachOut.v1:synthetic-copy', value = '{"example":"snoozed"}', skipped = 'heartbeat.linkPeople.v1:oversized-copy';
   await withBrowser(async browser => {
-    await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
     const source = await openPage(browser, `${previewOrigin}/sources.html`, 900, 800, {
       init: `localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)});
         localStorage.setItem(${JSON.stringify(skipped)},'x'.repeat(${EDIT_STORE_MAX_VALUE_BYTES + 1}));`
@@ -1103,56 +1128,56 @@ test('a read-only hosted copy reports a partial transfer through a real paired b
   assert.deepEqual(openEditStore(editsFile).snapshot().entries, { [key]: value });
 });
 
-test('one pairing link signs this browser in with an HttpOnly same-site cookie; no key in the address', async t => {
-  const folder = publishFolder(t);
-  let clock = Date.parse(NOW);
-  const sheet = fakeSheet({ triageFile: path.join(folder, 'triage.html'), session: createHelperSession(SECRETS, () => clock),
-    edits: openEditStore(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl')) });
-  const port = await sheet.helper.listen();
-  t.after(() => sheet.helper.close());
-  const unpaired = await rawRequest(port, 'GET', '/dashboard.html', { 'sec-fetch-site': 'none', ...NAVIGATE });
-  assert.equal(unpaired.status, 401);
-  assert.match(unpaired.body, /Connect Heartbeat/);
-  assert.ok(!unpaired.body.includes(SECRETS.token) && !unpaired.body.includes('synthetic'), 'the pairing page names no secret or page');
-  assert.equal((await rawRequest(port, 'GET', '/photos/profile-photo-synthetic.png', { 'sec-fetch-site': 'same-origin' })).status, 401);
+test('a page opened as a file goes to the same live page, or stays offline with its drafts', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), copies = fs.realpathSync.native(tempFolder(t, 'heartbeat-file-copy-synthetic-'));
+  const editsFile = path.join(folder, 'file-copy-edits.jsonl');
+  const { helper, start, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), editStoreFile: editsFile, port: 0 });
+  // Reserve a port, then leave it closed so the first file page finds no helper.
+  const port = await helper.listen();
+  await helper.close();
+  const origin = `http://127.0.0.1:${port}`;
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+  const { sources } = renderWorkspace({ snapshot, observations: null, suggestions: [] });
+  fs.writeFileSync(path.join(folder, 'sources.html'), sources);
+  // Point only the copy's live address at the isolated helper, with its matching CSP.
+  const script = EDIT_STORE_SCRIPT.replace(JSON.stringify(TRIAGE_SYNC_ORIGIN), JSON.stringify(origin));
+  const copy = path.join(copies, 'sources.html');
+  fs.writeFileSync(copy, sources.replace(scriptHash(EDIT_STORE_SCRIPT), scriptHash(script)).replace(EDIT_STORE_SCRIPT, () => script)
+    .replace(`connect-src 'self' ${TRIAGE_SYNC_ORIGIN}`, `connect-src 'self' ${origin}`));
+  const file = pathToFileURL(copy).href, live = `${origin}/sources.html#data-sources`;
+  const key = 'heartbeat.reachOut.v1:synthetic-copy', value = '{"example":"snoozed"}';
+  await withBrowser(async browser => {
+    const run = async (sessionId: string, expression: string) => {
+      const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId);
+      return reply.exceptionDetails ? undefined : reply.result?.value;
+    };
+    const until = async (sessionId: string, expression: string, label: string) => {
+      for (let i = 0; i < 200; i++) { if (await run(sessionId, expression) === true) return; await new Promise(done => setTimeout(done, 50)); }
+      assert.fail(`${label}: ${JSON.stringify(await run(sessionId, '[location.href,document.querySelector(".edit-store-banner")?.textContent]'))}`);
+    };
+    const connected = `location.href===${JSON.stringify(live)}&&window.heartbeatEditStore?.mode()==='connected'`;
+    const first = await openPage(browser, file + '#data-sources', 900, 800);
+    await until(first.sessionId, `document.querySelector('.edit-store-banner p')?.textContent.includes(${JSON.stringify(HELPER_OPEN_COMMAND)})`,
+      'the offline copy says how to start Heartbeat');
+    assert.equal(await run(first.sessionId, "location.protocol==='file:'&&window.heartbeatEditStore.mode()==='read-only'"), true);
 
-  const code = mintPairingCode(SECRETS, clock);
-  const paired = await rawRequest(port, 'GET', `/pair?code=${code}`, { 'sec-fetch-site': 'cross-site', ...NAVIGATE });
-  assert.deepEqual([paired.status, paired.headers.location], [303, '/dashboard.html']);
-  assert.match(String(paired.headers['set-cookie']), /^heartbeat_helper=[\w-]+\.[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+$/);
-  assert.equal((await rawRequest(port, 'GET', `/pair?code=${code}`, NAVIGATE)).status, 403, 'a pairing link works once');
-  clock += 16 * 60 * 1000;
-  assert.equal((await rawRequest(port, 'GET', `/pair?code=${mintPairingCode(SECRETS, clock - 16 * 60 * 1000)}`, NAVIGATE)).status, 403,
-    'an old pairing link has expired');
-  assert.equal((await rawRequest(port, 'GET', `/pair?code=${mintPairingCode({ ...SECRETS, cookieSecret: 'd'.repeat(43) }, clock)}`,
-    NAVIGATE)).status, 403, 'a link minted with another secret is refused');
-
-  const cookie = { cookie: cookieOf(paired) };
-  // Top-level navigation from anywhere (an app panel, a bookmark, another tab) opens the page; it can't read it cross-site.
-  for (const site of ['none', 'cross-site', 'same-site', 'same-origin']) {
-    const page = await rawRequest(port, 'GET', '/triage.html', { 'sec-fetch-site': site, ...NAVIGATE, ...cookie });
-    assert.equal(page.status, 200, site);
-  }
-  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate',
-    'sec-fetch-dest': 'iframe' }, { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image' }])
-    assert.equal((await rawRequest(port, 'GET', '/triage.html', { ...headers, ...cookie })).status, 403, JSON.stringify(headers));
-  assert.equal((await rawRequest(port, 'GET', '/triage.html', { 'sec-fetch-site': 'none', ...NAVIGATE,
-    cookie: 'heartbeat_helper=' + 'a'.repeat(24) + '.' + 'b'.repeat(43) })).status, 401, 'a forged cookie is refused');
-
-  // The paired page calls the API same-origin with only its cookie; cross-site calls stay refused even with it.
-  const self = `http://127.0.0.1:${port}`;
-  assert.equal((await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin', ...cookie })).status, 200);
-  assert.equal((await rawRequest(port, 'GET', '/v1/saves', { origin: self, ...cookie })).status, 200);
-  // The shared edit store sends an empty key header when the browser only has its cookie.
-  const edits = await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin', [TRIAGE_SYNC_TOKEN_HEADER]: '', ...cookie });
-  assert.equal(edits.status, 200);
-  assert.equal(JSON.parse(edits.body).kind, 'heartbeat-edits');
-  assert.equal((await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin' })).status, 401, 'no cookie, no key');
-  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://example.invalid' }, { origin: PANEL }, {}])
-    assert.ok([401, 403].includes((await rawRequest(port, 'GET', '/v1/status', { ...headers, ...cookie })).status), JSON.stringify(headers));
-  assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: PANEL, ...cookie })).status, 401,
-    'other allowed origins still need the key');
-  assert.equal((await rawRequest(port, 'GET', '/v1/status', { origin: PANEL, [TRIAGE_SYNC_TOKEN_HEADER]: SECRETS.token })).status, 200);
+    const running = start(port);
+    await running.listen();
+    try {
+      await run(first.sessionId, "window.dispatchEvent(new Event('focus'))");
+      await until(first.sessionId, connected, 'the open copy moves to the live page once Heartbeat runs');
+      const second = await openPage(browser, 'about:blank', 900, 800);
+      await browser.send('Page.navigate', { url: file + '#data-sources' }, second.sessionId);
+      await until(second.sessionId, connected, 'a file opens the live page');
+      const held = await openPage(browser, file, 900, 800, {
+        init: `if(location.protocol==='file:')localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)});` });
+      await until(held.sessionId, "[...document.querySelectorAll('.edit-store-actions button')].some(b=>b.textContent==='Move to Heartbeat')",
+        'a copy with drafts offers to move them');
+      assert.equal(await run(held.sessionId, `location.protocol==='file:'&&localStorage.getItem(${JSON.stringify(key)})===${JSON.stringify(value)}`), true);
+    } finally { await running.close(); }
+  });
 });
 
 test('Sheet writes never wait on a terminal prompt and report an approval refusal in plain words', async t => {

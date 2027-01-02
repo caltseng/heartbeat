@@ -45,6 +45,11 @@ changes. The owner said: "You should more or less assume that humans are not
 going to edit the sheet. Let's treat that as an edge case, not a primary workflow".
 Keep tolerating occasional direct edits without making them a design priority.
 
+### No browser pairing (2027-01-02)
+
+"I just want it to open." The owner accepts that anyone using this PC can read
+and save. Other websites stay blocked.
+
 ### Per-item alternatives and revisit conditions
 
 - 010: assertion flags rejected as private-import authority; revisit only after reviewed source/run authority and enforceable controls.
