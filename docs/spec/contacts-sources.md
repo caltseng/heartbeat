@@ -269,10 +269,9 @@ the newest Web count. Name-only rejections hold across plausible repeats in
 the same room. Freshness uses each chat's newest save. Legacy `contacts:whatsapp`
 stays synthetic-only.
 
-**Owner-run Muse:** use the [WhatsApp phone query](../../.agents/skills/contacts-whatsapp-activity/muse-phone-query.txt)
-on each approved phone. Muse may read conversations; check that the reply is
-metadata only. Save each original JSON privately and pass each with `--muse`
-alongside earlier `--whatsapp` batches. Direct chats match on the peer's phone.
+**Muse cannot access WhatsApp data (owner-confirmed 2027-01-02).** Don't ask it
+for WhatsApp. The importer still reads a saved `muse-reported-chat-recency` file
+with source `whatsapp`, under these rules. Direct chats match on the peer's phone.
 Groups need the same title and matching phone rosters, because unseen members may
 be missing. An unambiguous match can also join a Web or iPhone batch with the
 same group title and corroborating members. If more than one saved group could
