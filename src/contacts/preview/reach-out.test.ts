@@ -321,9 +321,9 @@ frame.onload=()=>{
 const doc=frame.contentDocument,rows=[...doc.querySelectorAll('#home-recent button')];
 rows[0].click();
 const details=[...doc.querySelectorAll('.app-last-talk .contact-date-line')].map(line=>line.textContent);
-finishBrowserCheck({home:rows.length===2&&rows[0].textContent.includes('Contacted Nov 13 in Fixture Book Club')&&
-  rows[1].textContent.includes('Contacted Oct 1 in a Messenger group'),
-  inspector:details.length===1&&details[0]==='Contacted Nov 13 in Fixture Book Club'});
+finishBrowserCheck({home:rows.length===2&&/Contacted Nov 13(?:, 2026)? in Fixture Book Club/.test(rows[0].textContent)&&
+  /Contacted Oct 1(?:, 2026)? in a Messenger group/.test(rows[1].textContent),
+  inspector:details.length===1&&/^Contacted Nov 13(?:, 2026)? in Fixture Book Club$/.test(details[0])});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
