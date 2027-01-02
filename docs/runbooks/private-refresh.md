@@ -108,7 +108,8 @@ Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe
 bind extraction receipt; build once. Require a passing critical-field gate and
 verified manifest (CSV-only or saved-People-only exempt). Verify locked Graphiti
 at build/publication (`rendererDigest`: SHA-256 of LF inline script).
-Check `connections.html` before Chromium (**797 px**, **320 px**) and publication.
+Check `connections.html` before Chromium (**797 px**, **320 px**) and publication. An unopened
+chart blocks publication.
 Fresh and resumed builds check Gmail against all targets and `--gmail-previous`,
 then recheck under all target locks before writing. Only `--gmail-remove`
 exceptions allow losses. Prepare recoveries; back up/remove obsolete pages;

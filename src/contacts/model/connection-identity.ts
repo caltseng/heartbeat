@@ -24,19 +24,22 @@ export function metaChatMember(source: 'messenger' | 'instagram',
     ...(scope ?? { participantIndex: position, ...(row.reportedChatId == null && { snapshotChatIndex: rowIndex }) }) };
 }
 
+// Embedded via toString(); named local functions can introduce esbuild's out-of-scope __name helper.
 export function memberChatActivity(chat: GraphChat, member: string, snapshot = chat.asOf): {
   at: string | null; snapshot: string | null; sourceLocalDay?: true; members?: string[];
 } | null {
   if (chat.memberDatesUnknown) return null;
   const shared = chat.sharedGroupActivity;
   if (!shared) return { at: chat.latest, snapshot };
-  const micros = (value: string) => Number(/\.\d{3}(\d{1,3})(?=Z|[+-])/.exec(value)?.[1].padEnd(3, '0') ?? 0);
-  const newer = (a: string, b: string) => a.length === 10 || b.length === 10 ?
-    a.slice(0, 10) > b.slice(0, 10) || a.slice(0, 10) === b.slice(0, 10) && a.length > b.length :
-    Date.parse(a) > Date.parse(b) || Date.parse(a) === Date.parse(b) && micros(a) > micros(b);
   let best = shared.at && shared.members.includes(member) ? shared : null;
-  for (const roster of [shared.prior, ...shared.archived ?? []])
-    if (roster?.at && roster.members.includes(member) && (!best?.at || newer(roster.at, best.at))) best = roster;
+  for (const roster of [shared.prior, ...shared.archived ?? []]) {
+    if (!roster?.at || !roster.members.includes(member)) continue;
+    // Compare by day when either side has only a day, preferring the exact time; otherwise by instant, then microseconds.
+    const dayOnly = roster.at.length === 10 || best?.at?.length === 10;
+    const [next, kept] = [roster.at, best?.at ?? ''].map(at => dayOnly ? [at.slice(0, 10), at.length] :
+      [Date.parse(at), Number(/\.\d{3}(\d{1,3})(?=Z|[+-])/.exec(at)?.[1].padEnd(3, '0') ?? 0)]);
+    if (!best?.at || next[0] > kept[0] || next[0] === kept[0] && next[1] > kept[1]) best = roster;
+  }
   return best;
 }
 

@@ -16,7 +16,7 @@ import { GMAIL_COVERAGE_FILE, gmailCoverageFile } from '../sources/gmail-snapsho
 import { COVERAGE_LEDGER, type CoverageLedger } from './coverage-ledger.ts';
 import { checkRefreshBrowser } from './private-refresh-browser.ts';
 import { loadPrivateRefreshConfig, refreshCoverageBaselines } from './private-refresh-config.ts';
-import { publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
+import { publishableFiles, publishRefreshTargets, REFRESH_PAGES, treeHashes } from './private-refresh-publish.ts';
 import { runPrivateRefresh, standingSavedFiles } from './private-refresh.ts';
 
 const approve = async () => true;
@@ -474,6 +474,44 @@ test('a refresh rechecks Gmail coverage that changed after the build', async t =
   } }), { code: 'gmail_coverage_dropped' });
   assert.equal(fs.readFileSync(published, 'utf8'), coverage);
   assert.ok(f.targets.every(target => !fs.existsSync(path.join(target, 'dashboard.html'))));
+});
+
+test('a refresh with saved group chat activity opens Connections and refuses to publish a chart that does not', async t => {
+  const f = fixture(t);
+  // Two captures of one group date each member from the roster that listed them, like daily Muse exports.
+  for (const day of ['01', '02']) f.config.recipe.args.push('--muse', f.write(`muse-${day}.json`, {
+    schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
+    retrievedAt: `2026-12-${day}T12:00:00.000Z`, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'group', reportedChatId: 'fixture-group', groupName: 'Fixture Circle',
+      reportedLatestSentAt: `2026-12-${day}T11:00:00.000Z`, nativeEvidenceVerified: false,
+      participants: [{ id: '1', name: 'Other Fixture' }, { id: '2', name: 'Another Fixture' }] }] }));
+  f.config.recipe.args.push('--time-zone', 'UTC');
+  const configFile = f.configFile(), preview = path.join(f.run, 'build', 'preview');
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser: async () => {
+    throw new CollectionError('fixture_browser_failure', 'Synthetic pause before publication.');
+  } }), { code: 'fixture_browser_failure' });
+  const connections = path.join(preview, 'connections.html'), page = fs.readFileSync(connections, 'utf8');
+  assert.match(page, /"sharedGroupActivity":/, 'the chart reads saved group rosters');
+  const pages = fs.readdirSync(preview).filter(name => name.endsWith('.html'));
+  assert.deepEqual(REFRESH_PAGES.filter(name => !pages.includes(name)), []);
+  // tsx wraps named local functions in __name(), which toString() copies into pages that never define it.
+  assert.deepEqual(pages.filter(name => /\b__name\b/.test(fs.readFileSync(path.join(preview, name), 'utf8'))), []);
+  if (!findBrowser()) return;
+  const broken = 'const memberChatActivity=()=>{throw new Error("fixture")};';
+  const script = [...page.matchAll(/<script\b[^>]*>([^]*?)<\/script>/g)].map(match => match[1])
+    .find(body => body.includes('const memberChatActivity='));
+  assert.ok(script);
+  const changed = script.replace(/const memberChatActivity=[^]*?(?=const chronology=)/, () => broken);
+  assert.ok(changed.includes(broken));
+  const profile = f.directory('profile'), copy = path.join(f.root, 'broken-preview');
+  fs.cpSync(preview, copy, { recursive: true });
+  fs.writeFileSync(path.join(copy, 'connections.html'), page.replace(script, () => changed).replace(scriptHash(script), scriptHash(changed)));
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet,
+    browser: () => checkRefreshBrowser(copy, profile) }), { code: 'refresh_connections_chart' });
+  assert.deepEqual(f.receipts().failure, { step: 'browser', code: 'refresh_connections_chart' });
+  assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
+  await runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet });
+  assert.equal(f.receipts().status, 'published');
 });
 
 test('private refresh rejects a changed built renderer even with a matching CSP hash', async t => {

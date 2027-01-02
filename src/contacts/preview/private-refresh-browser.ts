@@ -30,6 +30,13 @@ export async function checkRefreshBrowser(preview: string, profileRoot: string) 
           }, sessionId);
           requireValue(!check.exceptionDetails && check.result?.value === true,
             `Offline workspace check failed at ${width}px.`, `refresh_browser_${width}`);
+          // The page shows its "Chart unavailable" notice until the chart script finishes opening.
+          const chart = await browser.send('Runtime.evaluate', {
+            expression: `!document.getElementById('connections-map') || document.getElementById('connections-error')?.hidden === true`,
+            returnByValue: true
+          }, sessionId);
+          requireValue(!chart.exceptionDetails && chart.result?.value === true,
+            `The Connections chart did not open at ${width}px.`, 'refresh_connections_chart');
         } finally { await browser.send('Target.closeTarget', { targetId }); }
       }
     }
