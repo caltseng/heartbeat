@@ -74,9 +74,11 @@ Heartbeat is optimized for desktop; there is currently no mobile component.
 
 - Design and review every page at 1440x900 and 1920x1080.
 - Phone layouts, phone screenshots and touch-size targets are not required.
-- Pages keep their existing compact layout in windows below 900 px wide (top bar
-  menu, one-column cards, side panel as a sheet). Existing automated checks still
-  cover it; don't extend it or review its polish.
+- Below 1360 px wide the side panel opens as a sheet with a close button and
+  focus moved into it.
+- Below 900 px wide pages keep their existing compact layout (top bar menu,
+  one-column cards). Keep its automated checks passing, but don't extend it or
+  review its polish.
 
 ## Design tokens
 
