@@ -59,7 +59,7 @@ for any read-marker change. Preserve gaps. Approval doesn't transfer between int
 
 **Owner-run phone route:** with separate per-run approval, the owner can
 [use Muse for Google Messages](spec/contacts-manual-retrieval.md#google-messages-via-muse)
-or [WhatsApp](spec/contacts-manual-retrieval.md#whatsapp-via-muse) on their phone.
+on their phone. Muse [cannot access WhatsApp data](import-data.md#whatsapp-setup).
 Muse may read conversations to answer. Save only approved chat names, kind,
 group membership, participant names/numbers and dates, never bodies or attachments.
 
