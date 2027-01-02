@@ -1,6 +1,6 @@
 # Heartbeat user guide
 
-View contacts and saved dates offline. Writing tags needs an
+Open <http://127.0.0.1:47613/> to view contacts. Writing tags needs an
 [owner-authorized Sheet connection](save-to-sheet.md). See [import limits](../privacy.md#standing-owner-approval-for-routine-bounded-runs).
 No sending or scheduled retrieval. Missing dates mean "unknown", not "no contact".
 

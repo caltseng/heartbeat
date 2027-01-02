@@ -54,7 +54,7 @@ function render(){
     frame=document.createElement('iframe');frame.src='triage.html?resume-sheet';frame.hidden=true;
     frame.title='Sheet saving';document.body.append(frame);
   }
-  const paused=!connected||ids===null||['absent','token','other','read-only','not-sent','unverified','reconnect'].includes(phase);
+  const paused=!connected||ids===null||['absent','closed','other','read-only','not-sent','unverified','reconnect'].includes(phase);
   const needsColumn=count>0&&!paused&&phase==='column-approval';
   const outstanding=count+awaitingHouseholds.length+unconfirmedHouseholds.length,pending=outstanding+' '+(outstanding===1?'change':'changes')+' not saved';
   const text=outstanding?pending:activeHousehold?'Saving to Sheet':
@@ -140,7 +140,7 @@ retry.addEventListener('click',async()=>{
   editor()?.retryUnsaved();
   const sync=window.heartbeatSheetSync??frame?.contentWindow?.heartbeatSheetSync;
   if(sync)await sync();
-  else if(store.mode()!=='connected')document.querySelector('.edit-store-actions input,.edit-store-banner')?.scrollIntoView({block:'nearest'});
+  else if(store.mode()!=='connected')document.querySelector('.edit-store-banner')?.scrollIntoView({block:'nearest'});
   render();
 });
 approve.addEventListener('click',()=>{

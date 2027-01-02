@@ -4,24 +4,29 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { decodeJSON, errorCode, requireValue, runCLI, CollectionError } from '../core/lib.ts';
-import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
-import { mintPairingCode, newSecrets, validSecrets, PAIR_PATH, type HelperSecrets } from './helper-auth.ts';
+import { HELPER_OPEN_COMMAND, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_PORT } from '../model/triage-sync-protocol.ts';
+import { newKey, validKey } from './helper-auth.ts';
 
 // The Sheet helper as a per-user background service: Task Scheduler starts it hidden at sign-in, a small supervisor restarts it
-// if it stops, one instance runs at a time and output goes to a private log. The key and cookie secret live in a private
-// service file, so a restart keeps every paired browser. No window has to stay open.
+// if it stops, one instance runs at a time and output goes to a private log. The key other allowed origins
+// must send lives in a private service file, so it survives restarts. No window has to stay open.
 export const TASK_NAME = 'Heartbeat Sheet helper';
 export const SERVICE_FILE = 'service.json', LOG_FILE = 'sheet-helper.log', PID_FILE = 'sheet-helper.pid', LAUNCHER = 'launch.vbs';
 export const SERVICE_COMMAND = 'npm run contacts:sheet-helper --';
 const MAX_LOG_BYTES = 1024 * 1024, MAX_BACKOFF_MS = 60_000, STEADY_MS = 60_000;
+const OPEN_TRIES = 60, OPEN_WAIT_MS = 1000;
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 
-export interface ServiceFile extends HelperSecrets { schemaVersion: 1; dataClass: 'private'; kind: 'heartbeat-sheet-helper'; configFile: string }
+// Files written before browser pairing was removed also hold a `cookieSecret`, which is ignored.
+export interface ServiceFile { schemaVersion: 1; dataClass: 'private'; kind: 'heartbeat-sheet-helper'; configFile: string; token: string }
+// `outdated`: a helper from before pairing was removed is still running and would turn away new browsers.
+export type HelperState = 'running' | 'outdated' | 'absent';
 export interface Platform {
   os: NodeJS.Platform; stateDir: string; repoRoot: string; node: string;
   run: (command: string, args: string[]) => { status: number | null; stdout: string };
   open: (url: string) => void;
-  probe: (token: string) => Promise<boolean>;
+  probe: () => Promise<HelperState>;
+  wait: (ms: number) => Promise<void>;
   print: (line: string) => void;
 }
 
@@ -34,14 +39,30 @@ export function defaultPlatform(): Platform {
       return { status: result.error ? null : result.status, stdout: result.stdout ?? '' };
     },
     open: url => { spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); },
-    probe: token => new Promise(resolve => {
-      const req = http.get({ host: '127.0.0.1', port: TRIAGE_SYNC_PORT, path: '/v1/status', timeout: 3000,
-        headers: { origin: 'null', [TRIAGE_SYNC_TOKEN_HEADER]: token } }, res => { res.resume(); resolve(res.statusCode === 200); });
-      req.on('error', () => resolve(false));
-      req.on('timeout', () => { req.destroy(); resolve(false); });
-    }),
+    probe: () => probeHelper(TRIAGE_SYNC_PORT),
+    wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
     print: line => process.stdout.write(line + '\n')
   };
+}
+
+// Asks for the status the way Heartbeat's own pages do.
+export function probeHelper(port: number): Promise<HelperState> {
+  return new Promise(resolve => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/v1/status', timeout: 3000, headers: { 'sec-fetch-site': 'same-origin' } }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => { if (text.length < 65536) text += chunk; });
+      res.on('error', () => resolve('absent'));
+      res.on('end', () => {
+        let body: { kind?: unknown; error?: unknown } | null = null;
+        try { body = JSON.parse(text) as typeof body; } catch { /* Another program owns the port. */ }
+        resolve(res.statusCode === 200 && body?.kind === 'heartbeat-triage-sync' ? 'running' :
+          res.statusCode === 401 && body?.error === 'token' ? 'outdated' : 'absent');
+      });
+    });
+    req.on('error', () => resolve('absent'));
+    req.on('timeout', () => { req.destroy(); resolve('absent'); });
+  });
 }
 
 const file = (platform: Platform, name: string) => path.join(platform.stateDir, name);
@@ -53,7 +74,7 @@ export function readService(platform: Platform): ServiceFile | null {
   const value = decodeJSON(fs.readFileSync(target), 'Helper service file') as Partial<ServiceFile> | null;
   const configFile = value?.configFile;
   requireValue(value?.kind === 'heartbeat-sheet-helper' && value.schemaVersion === 1 && typeof configFile === 'string' &&
-    path.isAbsolute(configFile) && validSecrets(value), 'The helper service file is damaged; run install again.',
+    path.isAbsolute(configFile) && validKey(value.token), 'The helper service file is damaged; run install again.',
   'invalid_input');
   return value as ServiceFile;
 }
@@ -95,9 +116,6 @@ export function launcher(platform: Platform): string {
     `WScript.Quit shell.Run("${command}", 0, True)\r\n`;
 }
 
-function pairingLink(service: HelperSecrets) {
-  return `http://127.0.0.1:${TRIAGE_SYNC_PORT}${PAIR_PATH}?code=${mintPairingCode(service)}`;
-}
 const schtasks = (platform: Platform, args: string[]) => platform.run('schtasks.exe', args);
 
 function pid(platform: Platform): number | null {
@@ -118,7 +136,7 @@ function supervisor(platform: Platform, id: number | null): id is number {
 
 export async function command(name: string, args: string[], platform: Platform): Promise<number> {
   const print = platform.print;
-  requireValue(platform.os === 'win32' || name === 'run' || name === 'pair',
+  requireValue(platform.os === 'win32' || name === 'run',
     'The background helper is set up with Windows Task Scheduler. On other systems run npm run contacts:triage-sync.', 'unsupported');
   switch (name) {
     case 'install': {
@@ -127,11 +145,10 @@ export async function command(name: string, args: string[], platform: Platform):
       const configFile = path.resolve(args[1]);
       requireValue(fs.existsSync(configFile), 'Choose your private triage-sync.json.', 'invalid_arguments');
       fs.mkdirSync(platform.stateDir, { recursive: true, mode: 0o700 });
-      // Reinstalling keeps the key, so paired browsers and saved pages keep working.
+      // Reinstalling keeps the key, so other allowed origins keep working.
       const existing = (() => { try { return readService(platform); } catch { return null; } })();
-      const secrets = existing ?? newSecrets();
       const service: ServiceFile = { schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-sheet-helper', configFile,
-        token: secrets.token, cookieSecret: secrets.cookieSecret };
+        token: existing?.token ?? newKey() };
       writePrivate(file(platform, SERVICE_FILE), JSON.stringify(service, null, 2) + '\n');
       writePrivate(file(platform, LAUNCHER), launcher(platform));
       const user = process.env.USERDOMAIN && process.env.USERNAME ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}` : os.userInfo().username;
@@ -143,15 +160,24 @@ export async function command(name: string, args: string[], platform: Platform):
       if (existing) await command('stop', [], platform);
       requireValue(schtasks(platform, ['/Run', '/TN', TASK_NAME]).status === 0, 'The helper was installed but did not start.', 'service_failed');
       print('The Heartbeat Sheet helper is installed. It starts when you sign in and restarts if it stops.');
-      return command('pair', [], platform);
+      return command('open', [], platform);
     }
-    case 'pair': {
-      const service = readService(platform);
-      requireValue(service !== null, `Install the helper first: ${SERVICE_COMMAND} install --config "<private triage-sync.json>"`, 'not_installed');
-      const link = pairingLink(service);
-      print(`Open this link once in each browser or app panel you use (it works for 15 minutes):\n${link}\n` +
-        `After that, open http://127.0.0.1:${TRIAGE_SYNC_PORT}/ any time.`);
-      if (platform.os === 'win32') platform.open(link);
+    case 'open': {
+      let state = await platform.probe();
+      if (state !== 'running') {
+        requireValue(readService(platform) !== null,
+          `Install the helper first: ${SERVICE_COMMAND} install --config "<private triage-sync.json>"`, 'not_installed');
+        // Starting again is harmless when the helper is only busy: Task Scheduler and the pid file keep one instance.
+        if (state === 'outdated') await command('stop', [], platform);
+        await command('start', [], platform);
+        for (let tries = 0; tries < OPEN_TRIES && state !== 'running'; tries++) {
+          await platform.wait(OPEN_WAIT_MS);
+          state = await platform.probe();
+        }
+        requireValue(state === 'running', `Heartbeat did not start. See ${file(platform, LOG_FILE)}`, 'service_failed');
+      }
+      platform.open(`${TRIAGE_SYNC_ORIGIN}/`);
+      print(`Heartbeat is open at ${TRIAGE_SYNC_ORIGIN}/ and works in any browser on this PC.`);
       return 0;
     }
     case 'start': {
@@ -170,9 +196,9 @@ export async function command(name: string, args: string[], platform: Platform):
     case 'status': {
       const service = readService(platform), task = schtasks(platform, ['/Query', '/TN', TASK_NAME, '/FO', 'LIST']);
       const installed = service !== null && task.status === 0;
-      const answering = service !== null && await platform.probe(service.token);
+      const state = await platform.probe(), answering = state === 'running';
       print(`Installed: ${installed ? 'yes, starts at sign-in' : 'no'}\n` +
-        `Running: ${answering ? `yes, at http://127.0.0.1:${TRIAGE_SYNC_PORT}/` : 'no'}\n` +
+        `Running: ${answering ? `yes, at ${TRIAGE_SYNC_ORIGIN}/` : state === 'outdated' ? `an older version; run ${HELPER_OPEN_COMMAND}` : 'no'}\n` +
         `Log: ${file(platform, LOG_FILE)}`);
       return installed && answering ? 0 : 3;
     }
@@ -185,7 +211,7 @@ export async function command(name: string, args: string[], platform: Platform):
     }
     case 'run': return supervise(platform);
     default:
-      throw new CollectionError('invalid_arguments', `Usage: ${SERVICE_COMMAND} install|start|stop|status|pair|uninstall`);
+      throw new CollectionError('invalid_arguments', `Usage: ${SERVICE_COMMAND} install|open|start|stop|status|uninstall`);
   }
 }
 

@@ -1,5 +1,5 @@
 import { jsonForHtml, scriptHash } from '../core/lib.ts';
-import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
+import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { icon } from './workspace-ui.ts';
 import { SHEET_MERGE_SCRIPT, SHEET_MERGE_STYLE } from './sheet-merge-ui.ts';
 
@@ -69,13 +69,12 @@ const syncLabel=sync.querySelector(':scope>span'),savedSheetLabel=syncLabel.text
 sync.insertAdjacentHTML('beforeend',${JSON.stringify(SAVES_BUTTON)});
 $('#app-saves').insertAdjacentHTML('beforeend',${JSON.stringify(SHEET_SAVES)});
 detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.stringify(HOUSEHOLD)});
-// Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
+// Pages opened from the helper's own address save through it.
 const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
 let helperReady=false;
 const contactAreas=new Map();
 async function helperCall(path,body){
- const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)}),headers={};
- if(key)headers[${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)}]=key;
+ const headers={};
  if(body!==undefined)headers['content-type']='application/json';
  const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,credentials:'same-origin',cache:'no-store',
   body:body===undefined?undefined:JSON.stringify(body)});

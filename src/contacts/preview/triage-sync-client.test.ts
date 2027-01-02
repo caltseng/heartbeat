@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runInNewContext } from 'node:vm';
 import { TRIAGE_SYNC_MAX_BODY_BYTES, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER } from '../model/triage-sync-protocol.ts';
 import { createTriageSyncController, TRIAGE_SYNC_SCRIPT, type SyncEnvironment, type SyncPause, type SyncResult } from './triage-sync-client.ts';
 
 // A fake helper and fake timers: no network and no real Sheet.
-function harness(options: { token?: string | null; status?: () => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+function harness(options: { status?: () => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
   post?: (body: { changes: { contactId: string }[] }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
   drafts?: string[]; max?: number; draftText?: string; readOnlyId?: string; begin?: SyncEnvironment['begin'];
   pause?: { value: SyncPause }; withSheetLock?: SyncEnvironment['withSheetLock'] } = {}) {
@@ -26,10 +25,9 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
     },
     schedule: (task, ms) => { const entry = { task, ms }; tasks.push(entry); return entry; },
     cancel: handle => { const index = tasks.indexOf(handle as { task: () => void; ms: number }); if (index >= 0) tasks.splice(index, 1); },
-    origin: 'http://127.0.0.1:47613', header: 'x-heartbeat-sync-token', approvalHeader: TRIAGE_SYNC_COLUMN_APPROVAL_HEADER,
+    origin: 'http://127.0.0.1:47613', approvalHeader: TRIAGE_SYNC_COLUMN_APPROVAL_HEADER,
     debounce: 3000, max: options.max ?? 200,
     maxBytes: TRIAGE_SYNC_MAX_BODY_BYTES,
-    token: () => options.token === undefined ? 'k'.repeat(43) : options.token,
     target: { spreadsheetId: 'sheet', selectedTab: 'tab' },
     loadPaused: () => pause.value,
     savePaused: value => { pause.value = value; },
@@ -104,26 +102,20 @@ test('without the helper, drafts stay local, are marked pending and the page kee
   assert.deepEqual(h.statuses, ['pending:contact-a']);
   assert.deepEqual(h.tasks.map(t => t.ms), [15000]);
   assert.deepEqual(h.settled, []);
-  const keyless = harness({ token: null });
-  await keyless.controller.flush();
-  assert.deepEqual([keyless.banners, keyless.requests, keyless.statuses], [['token'], [], ['pending:contact-a']]);
 });
 
-test('a paired page on the helper address saves with its cookie and sends no key', async () => {
-  const paired = harness({ token: '' });
-  await paired.controller.flush();
-  assert.deepEqual(paired.requests, ['GET /v1/status', 'POST /v1/changes']);
-  assert.deepEqual(paired.sentHeaders.map(headers => 'x-heartbeat-sync-token' in headers), [false, false]);
-  assert.deepEqual(paired.settled.map(r => r.map(x => x.state)), [['saved']]);
-  const unpaired = harness({ token: '', status: () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }) });
-  await unpaired.controller.flush();
-  assert.deepEqual([unpaired.banners, unpaired.settled], [['token'], []]);
+test('a page saves without sending a key', async () => {
+  const page = harness();
+  await page.controller.flush();
+  assert.deepEqual(page.requests, ['GET /v1/status', 'POST /v1/changes']);
+  assert.deepEqual(page.sentHeaders, [{}, { 'content-type': 'application/json' }]);
+  assert.deepEqual(page.settled.map(r => r.map(x => x.state)), [['saved']]);
 });
 
-test('a restarted helper key, a helper for another Sheet and helper errors never settle drafts', async () => {
-  const restarted = harness({ status: () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }) });
-  await restarted.controller.flush();
-  assert.deepEqual([restarted.banners, restarted.settled], [['token'], []]);
+test('a page the helper refuses, a helper for another Sheet and helper errors never settle drafts', async () => {
+  const refused = harness({ status: () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }) });
+  await refused.controller.flush();
+  assert.deepEqual([refused.banners, refused.settled, refused.statuses], [['closed'], [], ['pending:contact-a']]);
   const other = harness({ status: () => Promise.resolve({ ok: true, status: 200,
     json: () => Promise.resolve({ kind: 'heartbeat-triage-sync', spreadsheetId: 'other', selectedTab: 'tab', writes: true }) }) });
   await other.controller.flush();
@@ -184,7 +176,7 @@ test('refreshing a previously connected helper detects its restart without sendi
   await h.controller.refreshStatus();
   restarted = true;
   await h.controller.refreshStatus();
-  assert.deepEqual(h.banners, ['ready', 'token']);
+  assert.deepEqual(h.banners, ['ready', 'closed']);
   assert.deepEqual(h.requests, ['GET /v1/status', 'GET /v1/status']);
   assert.deepEqual(h.tasks, []);
   assert.deepEqual(h.settled, []);
@@ -204,7 +196,7 @@ test('a refresh requested during the initial helper check runs after it finishes
   finish();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(h.requests, ['GET /v1/status', 'GET /v1/status']);
-  assert.equal(h.banners.at(-1), 'token');
+  assert.equal(h.banners.at(-1), 'closed');
 });
 
 test('a late status response cannot obscure a pause created in another tab', async () => {
@@ -451,19 +443,4 @@ test('an explicit size rejection reports no write without resending the same bat
 test('the pinned page script is plain browser JavaScript', () => {
   assert.doesNotThrow(() => new Function(TRIAGE_SYNC_SCRIPT));
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /: string|as \{|interface |SyncEnvironment|__name/);
-});
-
-test('a helper link keeps the Quick tag route but removes its key even if storage fails', () => {
-  let route = '';
-  const location = { hash: '#quick-tag&heartbeat-sync=' + 'f'.repeat(43), pathname: '/triage.html', search: '' };
-  const node = { dataset: {}, addEventListener() {} };
-  const window = { heartbeatTriageSyncBridge: { target: {}, subscribe() {} } };
-  runInNewContext(TRIAGE_SYNC_SCRIPT, {
-    window, document: { getElementById: () => node, querySelector: (): null => null }, location,
-    history: { replaceState: (_state: unknown, _title: string, url: string) => { route = url; } },
-    localStorage: { setItem() { throw new Error('Storage unavailable'); } },
-    fetch: async () => ({ ok: false, status: 401 }),
-    setTimeout: () => 1, clearTimeout() {}
-  });
-  assert.equal(route, '/triage.html#quick-tag');
 });

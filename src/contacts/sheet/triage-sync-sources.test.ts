@@ -9,17 +9,15 @@ import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_PAGES } from '../model/triage-sync-protoco
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { openEditStore } from './edit-store.ts';
-import { createHelperSession, mintPairingCode } from './helper-auth.ts';
-import { fakeSheet, ID, NOW, SECRETS, STATUS, TAB } from './triage-sync-fixture.ts';
+import { fakeSheet, ID, NOW, STATUS, TAB } from './triage-sync-fixture.ts';
 
-test('paired Sources shows pauses, resumes saving and offers to add a missing Christian column', async t => {
+test('Sources shows pauses, resumes saving and offers to add a missing Christian column', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = fs.realpathSync.native(tempFolder(t, 'heartbeat-triage-sources-synthetic-'));
   for (const page of TRIAGE_SYNC_PAGES) fs.writeFileSync(path.join(folder, page), `<!doctype html><title>${page}</title>`);
   const triageFile = path.join(folder, 'triage.html');
   const edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
-  const { helper, values, writes } = fakeSheet({ triageFile, edits, missingStatusColumn: true,
-    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  const { helper, values, writes } = fakeSheet({ triageFile, edits, missingStatusColumn: true });
   const port = await helper.listen();
   try {
     const origin = `http://127.0.0.1:${port}`;
@@ -28,7 +26,6 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
     fs.writeFileSync(triageFile, renderTriagePage({ snapshot, observations: null }));
     fs.writeFileSync(path.join(folder, 'sources.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).sources);
     await withBrowser(async browser => {
-      await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
       const page = await openPage(browser, `${origin}/sources.html`, 900, 800);
       const run = async (expression: string) => {
         const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page.sessionId);

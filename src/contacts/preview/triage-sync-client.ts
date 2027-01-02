@@ -1,6 +1,5 @@
-import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER,
-  TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
-  TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
+import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_MAX_CHANGES,
+  TRIAGE_SYNC_MAX_BODY_BYTES, TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
 
 type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true;
   observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string;
@@ -11,8 +10,7 @@ interface SyncEnvironment {
     Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
   schedule: (task: () => void, ms: number) => unknown;
   cancel: (handle: unknown) => void;
-  origin: string; header: string; approvalHeader: string; debounce: number; max: number; maxBytes: number;
-  token: () => string | null;
+  origin: string; approvalHeader: string; debounce: number; max: number; maxBytes: number;
   enabled?: () => boolean;
   target: { spreadsheetId: string; selectedTab: string };
   loadPaused: () => SyncPause;
@@ -34,11 +32,9 @@ function createTriageSyncController(env: SyncEnvironment) {
   let refreshRequested = false;
   let column: { key: string; message: string; approved: boolean } | null = null;
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { wait, headers, detect, flush, send, refreshStatus, finishFlight, slower, readyBanner, showPause, pause, retry,
+  const { wait, detect, flush, send, refreshStatus, finishFlight, slower, readyBanner, showPause, pause, retry,
     showHelperNotice, coordinationError, releaseUnwritten } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
-    // An empty token means a paired same-origin page: the helper's cookie authenticates it, so no key header is sent.
-    headers(): Record<string, string> { const token = env.token(); return token ? { [env.header]: token } : {}; },
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
     readyBanner(): void {
       if (writes && column && !column.approved) { env.banner('column-approval', column.message); return; }
@@ -78,35 +74,29 @@ function createTriageSyncController(env: SyncEnvironment) {
         });
       } catch { coordinationError(); }
     },
-    showHelperNotice(token: string | null, kind: string, message: string): string {
-      if (token !== env.token()) return helper;
+    showHelperNotice(kind: string, message: string): string {
       helper = kind;
       if (!showPause()) env.banner(kind, message);
       return helper;
     },
     async detect(quiet = false): Promise<string> {
-      const token = env.token();
-      if (token === null) return showHelperNotice(token, 'token',
-        'Connect to save to the Sheet.');
       try {
-        const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: headers() });
-        if (response.status === 401) {
-          return showHelperNotice(token, 'token', 'Reconnect to save to the Sheet.');
-        }
+        const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: {} });
+        // The helper answers only pages opened from its own address.
+        if (response.status === 401) return showHelperNotice('closed', 'Open Heartbeat to save to the Sheet.');
         if (response.status >= 500) throw new Error('Sheet helper unavailable');
         const value = response.ok ? await response.json() as { kind?: string; spreadsheetId?: string; selectedTab?: string; writes?: boolean } : null;
         if (!value || value.kind !== 'heartbeat-triage-sync' || value.spreadsheetId !== env.target.spreadsheetId ||
           value.selectedTab !== env.target.selectedTab) {
-          return showHelperNotice(token, 'other',
+          return showHelperNotice('other',
             'Connected to a different Sheet or tab. Nothing was sent.');
         }
-        if (token !== env.token()) return helper;
         const alreadyReady = helper === 'ready' && writes === (value.writes === true);
         helper = 'ready';
         writes = value.writes === true;
         if (!showPause() && (!quiet || !alreadyReady)) readyBanner();
       } catch {
-        return showHelperNotice(token, 'absent',
+        return showHelperNotice('absent',
           'The Sheet connection is unavailable.');
       }
       return helper;
@@ -217,7 +207,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         const approval = column?.approved && mayWrite ? { [env.approvalHeader]: column.key } : {};
         column = null;
         const response = await env.fetch(env.origin + '/v1/changes', { method: 'POST',
-          headers: { 'content-type': 'application/json', ...headers(), ...approval }, body: JSON.stringify({ ...next.body, changes: batch }) });
+          headers: { 'content-type': 'application/json', ...approval }, body: JSON.stringify({ ...next.body, changes: batch }) });
         if (response.status === 401) {
           await env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true, message: 'Sheet saving is not connected' })), keys);
           if (sentWrite) env.savePaused(null);
@@ -292,7 +282,7 @@ const TRIAGE_SYNC_SCRIPT = `
 const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementById('tag-sync-banner'))return;
 const store=window.heartbeatEditStore;
 if(store&&(store.mode()==='read-only'||document.body.dataset.workspacePage!=='triage'))return;
-const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)},FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
+const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
 const panel=$('tag-sync-banner');
@@ -309,29 +299,15 @@ const setup=!Object.hasOwn(summaryLabels,kind),retry=$('tag-sync-retry'),focused
 $('tag-sync-start').hidden=!setup;
 retry.hidden=!['not-sent','unverified','reconnect'].includes(kind);
 if(!mode)return;
-const credentials=$('tag-sync-credentials'),keySummary=$('tag-sync-key-summary'),waiting=kind==='waiting-for-approval';
-const mainSummary=panel.closest('details').querySelector('summary');
-if(keySummary.hidden!==setup||waiting)credentials.open=setup;
-credentials.hidden=waiting;keySummary.hidden=setup;
-if(setup&&focused===keySummary)$('tag-sync-key').focus();
-else if(retry.hidden&&focused===retry)mainSummary.focus();
-else if(credentials.contains(focused)&&!credentials.open)(waiting?mainSummary:retry.hidden?keySummary:retry).focus();
+if(retry.hidden&&focused===retry)panel.closest('details').querySelector('summary').focus();
 }
 const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);
-let token=null;
-if(!store)try{const match=new RegExp('[#&]'+FRAGMENT+'=([A-Za-z0-9_-]{20,})').exec(location.hash);
-if(match){token=match[1];
-history.replaceState(null,'',location.pathname+location.search+(location.hash.startsWith(quick+'&')?quick:''));
-localStorage.setItem(KEY,token);}
-else token=localStorage.getItem(KEY);}catch(e){}
 const locks=window.navigator?.locks,lockName='heartbeat.triageSync:'+JSON.stringify(bridge.target);
-const helperPage=location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
-const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:store||helperPage?'same-origin':'omit',cache:'no-store'},init)),
+const controller=create({fetch:(url,init)=>fetch(url,Object.assign({mode:'cors',credentials:'same-origin',cache:'no-store'},init)),
 schedule:(task,ms)=>setTimeout(task,ms),cancel:handle=>clearTimeout(handle),origin:store?location.origin:
   location.protocol==='http:'&&location.hostname==='127.0.0.1'?location.origin:${JSON.stringify(TRIAGE_SYNC_ORIGIN)},
-header:${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)},approvalHeader:${JSON.stringify(TRIAGE_SYNC_COLUMN_APPROVAL_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},
-max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},token:()=>store?
-  (store.token()??(store.mode()==='connected'?'':null)):token??(helperPage?'':null),
+approvalHeader:${JSON.stringify(TRIAGE_SYNC_COLUMN_APPROVAL_HEADER)},debounce:${TRIAGE_SYNC_DEBOUNCE_MS},
+max:${TRIAGE_SYNC_MAX_CHANGES},maxBytes:${TRIAGE_SYNC_MAX_BODY_BYTES},
 enabled:()=>!store||store.mode()==='connected',
 target:bridge.target,loadPaused:()=>{const pause=localStorage.getItem(PAUSE);
 return pause==='1'?'not-sent':pause==='unverified'||pause==='reconnect'?pause:null;},
@@ -340,26 +316,20 @@ pending:(max,verifyOnly)=>bridge.pending(max,verifyOnly),begin:(keys,readOnlyIds
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
 settle:(results,keys)=>bridge.settle(results,keys),banner});
 if(!locks){banner('absent','Sheet saving is unavailable. Use Prepare Sheet changes.');return;}
-// Store-backed pages pair through the edit store. Elsewhere banner() reveals the key only once the helper needs it.
-if(store)$('tag-sync-connect').closest('details').hidden=true;
 window.heartbeatSheetSync=()=>controller.retry();
 window.heartbeatApproveColumn=()=>controller.approveColumn();
 $('tag-sync-approve').addEventListener('click',window.heartbeatApproveColumn);
 $('tag-sync-retry').addEventListener('click',()=>{void controller.retry();});
-$('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key').value.trim();
-if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='Invalid connection key.';return;}
-token=value;$('tag-sync-key').value='';try{localStorage.setItem(KEY,token);}catch(e){}controller.reconnect();});
 bridge.subscribe(()=>controller.changed());
 window.addEventListener('focus',()=>{if(mode)void controller.refreshStatus();});
 window.addEventListener('storage',event=>{
 if(event.key===PAUSE)void controller.flush();
-if(!store&&event.key===KEY){token=localStorage.getItem(KEY);controller.reconnect();}
 });
-let storeMode=store?.mode(),storeToken=store?.token();
+let storeMode=store?.mode();
 window.addEventListener('heartbeat-edit-store',()=>{
-const next=store?.mode(),key=store?.token();
-if(next==='connected'&&(storeMode!==next||storeToken!==key))controller.reconnect();
-storeMode=next;storeToken=key;
+const next=store?.mode();
+if(next==='connected'&&storeMode!==next)controller.reconnect();
+storeMode=next;
 });
 controller.start();
 })();

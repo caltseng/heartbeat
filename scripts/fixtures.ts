@@ -94,6 +94,8 @@ function browserFixture(t: TestContext) {
       // Files avoid waiting for pipe EOF inherited by Windows browser descendants.
       result = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         ...(process.platform === 'win32' ? ['--disable-crashpad-for-testing'] : []), '--disable-background-networking',
+        // Pages opened as files look for the live app; never let a test reach the owner's running helper.
+        '--host-resolver-rules=MAP 127.0.0.1:47613 ~NOTFOUND',
         '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--dump-dom',
         '--virtual-time-budget=1000', url ?? pathToFileURL(harness).href],
       { encoding: 'utf8', timeout: 45000, stdio: ['ignore', handles[0], handles[1]] });

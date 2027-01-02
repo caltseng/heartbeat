@@ -180,16 +180,10 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
 }
 
 function sheetSyncBanner(standalone = false): string {
-  const key = `<label for="tag-sync-key" class="label">Connection key</label><input class="ui-input" id="tag-sync-key" autocomplete="off" spellcheck="false">
-<button type="button" id="tag-sync-connect" class="ui-button tag-button">Connect</button>`;
-  const retry = '<button type="button" id="tag-sync-retry" class="ui-button tag-button" hidden>Retry Sheet save</button>';
   return `<div id="tag-sync-banner" class="notice" data-state="unknown"${standalone ? '' : ' hidden'}><p id="tag-sync-message" role="status">Checking Sheet connection…</p>
 <p id="tag-sync-start"${standalone ? ' hidden' : ''}><a class="ui-link" href="https://github.com/caltseng/heartbeat/blob/main/docs/guide/save-to-sheet.md">Sheet setup guide</a></p>
 <button type="button" id="tag-sync-approve" class="ui-button tag-button" hidden>Add Christian column</button>
-${standalone ? `${retry}
-<details id="tag-sync-credentials" open hidden><summary class="ui-disclosure" id="tag-sync-key-summary" hidden>Use a different connection key</summary>
-<p class="tag-row">${key}</p></details>` : `<p class="tag-row">${key}
-${retry}</p>`}</div>`;
+<button type="button" id="tag-sync-retry" class="ui-button tag-button" hidden>Retry Sheet save</button></div>`;
 }
 
 function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & { groupReview?: string }): string {

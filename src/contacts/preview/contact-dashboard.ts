@@ -133,7 +133,7 @@ interface PageShell {
   heading?: string;
   selectionEditor?: string;
   // Tag editors also support connecting from a file to the fixed loopback Sheet helper.
-  connect?: string;
+  connect?: boolean;
 }
 
 function pageShell({ page, title, snapshot, sources, style, stylePins = [], body, about, timeZone, scripts, rendererScript, pins = [], data = '',
@@ -143,6 +143,8 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
   // Owner pages keep every edit in the helper's store; the edit store script must run before any page script reads storage.
   const owner = snapshot.dataClass === 'private';
   const saveStatus = owner;
+  // Owner pages opened as files look for the running helper, which tells them only that it is there.
+  const connectTo = owner || connect ? `'self' ${TRIAGE_SYNC_ORIGIN}` : snapshot.sheet ? "'self'" : "'none'";
   const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), CONTACT_INFO_SCRIPT, PORTRAIT_SCRIPT, ...scripts,
     ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT,
     ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
@@ -162,7 +164,7 @@ ${WORKSPACE_STYLE}
 ${CONTACT_INFO_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
   const pinnedStyles = [css, ...stylePins].map(scriptHash).join(' ');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${pinnedStyles}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${pinnedStyles}; img-src 'self' data:; connect-src ${connectTo};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus, tagging && !chrome.storeBacked)}
@@ -311,7 +313,7 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT,
       ...inlineScripts, ...(tagEditor && hasGraph ? [TRIAGE_SYNC_SCRIPT] : []), ...(hasGraph ? [assets.script, chartScript] : [])],
     selectionEditor: hasGraph ? undefined : selectionEditor,
-    connect: tagEditor && hasGraph ? `'self' ${TRIAGE_SYNC_ORIGIN}` : undefined,
+    connect: tagEditor && hasGraph,
     rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
     data: `${inspectorDecisions}${assets.notice}${businessData}${workspaceReachOutData(reachOut, true)}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos, buildAt))}</script>` : ''}${
@@ -480,7 +482,7 @@ function renderTriagePage(options: TriageOptions): string {
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '',
     style: FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE,
-    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
+    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel, connect: true,
     data: sheetBusinessData(business) + previewDecisionData(snapshot),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT] });
 }

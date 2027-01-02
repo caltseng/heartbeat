@@ -14,7 +14,7 @@ flowchart LR
   build --> gates{Build gates}
   gates -->|pass| pages[Private dashboard folder:<br>dashboard, people, activity,<br>sources, triage, link-people]
   gates -->|fail| stop[Nothing published]
-  pages --> helper[Sheet helper: contacts:triage-sync<br>stores edits]
+  pages --> helper[Live app: contacts:sheet-helper<br>serves pages, stores edits]
   helper -->|exported files| links
   helper -->|approved writes| sheet
 ```
@@ -61,7 +61,7 @@ publication can update only some targets.
 | `contacts:readable-pair` | `preview/readable-paired-build.ts` | Compares exact baseline and candidate builds offline ([runbook](runbooks/readable-contact-tab.md)) |
 | `contacts:friendship-tags` | `sheet/friendship-tags.ts` | Plans exact tag cell edits and reads them back ([tags](spec/contacts-identity-review.md#friendship-tags)) |
 | `contacts:triage-sync` | `sheet/triage-sync.ts` | Sheet helper on `127.0.0.1` ([helper](spec/contacts-identity-review.md#sheet-helper)) |
-| `contacts:sheet-helper` | `sheet/helper-service.ts` | Runs it as a background service ([helper](spec/contacts-identity-review.md#sheet-helper)) |
+| `contacts:sheet-helper` | `sheet/helper-service.ts` | Runs it in the background; `open` shows it ([helper](spec/contacts-identity-review.md#sheet-helper)) |
 | `contacts:photos` | `links/profile-photos.ts` | Builds the photo gallery ([skill](../.agents/skills/contacts-profile-photos/SKILL.md)) |
 | `contacts:portrait-fill` | `preview/close-portraits.ts` | Estimates and optionally fills missing portraits in the closest activity rings |
 | `contacts:photo-links` | `links/photo-links.ts` | Confirms photo pairings ([photos](spec/contacts-preview.md#profile-photos-and-owner-links)) |

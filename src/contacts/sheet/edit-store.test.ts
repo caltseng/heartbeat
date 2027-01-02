@@ -13,12 +13,12 @@ const TAG = 'heartbeat.friendshipTagDraft.v1', REACH = 'heartbeat.reachOut.v1', 
   LINKS = 'heartbeat.linkPeople.v1';
 
 function helper(file: string) {
-  const state = { store: openEditStore(file), token: 'k'.repeat(43), down: false };
-  const answer = (token: string | null, method: string, url: string, body?: unknown): {
+  const state = { store: openEditStore(file), down: false, outdated: false };
+  const answer = (method: string, url: string, body?: unknown): {
     status: number; body: Record<string, unknown>
   } => {
     if (state.down) throw new Error('not reachable');
-    if (token !== state.token) return { status: 401, body: { error: 'token' } };
+    if (state.outdated) return { status: 401, body: { error: 'token' } };
     const store: EditStore = state.store, value = body as Record<string, unknown>;
     if (method === 'GET') {
       const since = new URL(url, 'http://127.0.0.1').searchParams.get('since');
@@ -29,27 +29,29 @@ function helper(file: string) {
     const result = store.write(value.key, value.value, value.expected);
     return { status: result.ok ? 200 : 409, body: { ...result } };
   };
-  return { state, answer, restart: () => { state.store = openEditStore(file); state.token = 'r'.repeat(43); } };
+  return { state, answer, restart: () => { state.store = openEditStore(file); } };
 }
 
-function page(server: ReturnType<typeof helper>, options: { helperServed?: boolean; source?: string; cache?: Map<string, string> } = {}) {
+function page(server: ReturnType<typeof helper>, options: { helperServed?: boolean; source?: string; cache?: Map<string, string>;
+  findLive?: () => Promise<boolean> } = {}) {
   const cache = options.cache ?? new Map<string, string>(), events: { key: string; newValue: string | null }[] = [];
   const views: EditStoreView[] = [], tasks: (() => void)[] = [];
-  let token: string | null = server.state.token;
+  let opened = 0;
   const client = createEditStoreClient({
-    helperServed: options.helperServed ?? true, source: options.source ?? 'http://127.0.0.1:47613 browser-a', token: () => token,
+    helperServed: options.helperServed ?? true, source: options.source ?? 'http://127.0.0.1:47613 browser-a',
     shared: isSharedEditKey,
     storage: { get: key => cache.get(key) ?? null, set: (key, value) => { cache.set(key, value); }, remove: key => { cache.delete(key); },
       keys: () => [...cache.keys()] },
-    request: (method, url, body) => server.answer(token, method, url, body),
-    fetch: async url => server.answer(token, 'GET', url),
+    request: (method, url, body) => server.answer(method, url, body),
+    fetch: async url => server.answer('GET', url),
+    ...(options.findLive ? { findLive: options.findLive, openLive: () => { opened++; } } : {}),
     dispatch: (key, _old, newValue) => { events.push({ key, newValue }); },
     render: view => { views.push(JSON.parse(JSON.stringify(view))); },
     schedule: task => { tasks.push(task); return null; },
     poll: 2000, importVersion: EDIT_STORE_IMPORT_VERSION, movedMarker: 'heartbeat.editStore.moved.v1',
     paths: { edits: EDIT_STORE_PATH, import: EDIT_STORE_IMPORT_PATH }
   });
-  return { client, cache, events, views, tasks, setToken: (value: string | null) => { token = value; },
+  return { client, cache, events, views, tasks, opened: () => opened,
     runTasks: () => { for (const task of tasks.splice(0)) task(); } };
 }
 
@@ -99,11 +101,10 @@ test('the helper store survives a restart, and a new page or cleared browser sto
   assert.deepEqual(server.state.store.since(revision - 1), { ...server.state.store.snapshot(), reset: true },
     'a page that knew the old journal gets a full snapshot');
 
-  assert.throws(() => first.client.write(TAG, 'after restart'), /Heartbeat restarted/);
-  assert.equal(first.client.view.mode, 'expired');
-  first.setToken(server.state.token);
+  first.client.write(TAG, 'after restart');
   await first.client.poll();
-  assert.equal(first.client.view.mode, 'connected', 'the page reconnects once it has the new key');
+  assert.equal(first.client.view.mode, 'connected', 'an open page keeps saving after a helper restart');
+  first.client.write(TAG, 'tags');
 
   const cleared = page(server, { cache: new Map([[CHART, 'stale chart'], [LINKS, 'stale links'], ['heartbeat.unknown.v1', 'not in helper'],
     ['heartbeat.triageSync.v1', 'this browser only']]) });
@@ -165,10 +166,48 @@ test('older browser edits are imported once on the helper page, and copies elsew
   preview.client.start();
   assert.deepEqual([preview.client.view.mode, preview.client.view.legacy], ['read-only', 1],
     'another local server is not Heartbeat, so its copy is read-only too');
-  const keyless = page(server);
-  keyless.setToken(null);
-  keyless.client.start();
-  assert.equal(keyless.client.view.mode, 'key');
+  server.state.outdated = true;
+  const ahead = page(server);
+  ahead.client.start();
+  assert.equal(ahead.client.view.mode, 'upgrade', 'an older helper that still wants a key must be restarted');
+  server.state.outdated = false;
+  await ahead.client.poll();
+  assert.equal(ahead.client.view.mode, 'connected');
+});
+
+test('a page opened as a file goes to the live app, or stays read-only and keeps its own changes', async t => {
+  const server = helper(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl'));
+  let running = true;
+  const findLive = async () => running, settle = () => new Promise(resolve => setImmediate(resolve));
+  const open = async (cache?: Map<string, string>) => {
+    const copy = page(server, { helperServed: false, source: 'file: browser-a', findLive, cache });
+    copy.client.start();
+    await settle();
+    return copy;
+  };
+  const clean = await open(new Map([['heartbeat.showOlderContacts.v1', 'true']]));
+  assert.equal(clean.opened(), 1);
+
+  const drafts: [string, string][] = [[TAG, 'file tags']];
+  const held = await open(new Map(drafts));
+  assert.deepEqual([held.opened(), held.client.view.live, held.client.view.legacy], [0, true, 1], 'unmoved changes keep the copy open');
+  held.client.markMoved(held.client.legacyEntries(), 1, []);
+  assert.deepEqual([...held.cache].filter(([key]) => key === TAG), drafts, 'moved changes are not deleted either');
+  assert.equal((await open(held.cache)).opened(), 1, 'once moved, the copy opens the live app');
+
+  running = false;
+  const offline = await open(new Map(drafts));
+  assert.deepEqual([offline.opened(), offline.client.view.mode, offline.client.view.live], [0, 'read-only', false]);
+  assert.throws(() => offline.client.write(TAG, 'new'), /read-only/);
+  assert.deepEqual([...offline.cache], drafts);
+  const waiting = await open();
+  running = true;
+  await waiting.client.goLive();
+  assert.equal(waiting.opened(), 1, 'returning after starting Heartbeat opens the live app');
+  const hosted = page(server, { helperServed: false });
+  hosted.client.start();
+  await hosted.client.goLive();
+  assert.deepEqual([hosted.opened(), hosted.client.view.live], [0, null], 'only file copies look for the live app');
 });
 
 test('a partial transfer keeps skipped edits eligible after both pages reopen without replaying accepted edits', t => {
@@ -221,8 +260,8 @@ test('a blocked migration leaves the helper-origin cache intact until all legacy
 test('a rebuilt page keeps legacy drafts intact until the helper supports its import version', async t => {
   const server = helper(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl'));
   let old = true;
-  const legacy = page({ ...server, answer: (token, method, url, body) => {
-    if (!old) return server.answer(token, method, url, body);
+  const legacy = page({ ...server, answer: (method, url, body) => {
+    if (!old) return server.answer(method, url, body);
     assert.equal(method, 'GET', 'never send a migration to an older helper');
     return { status: 200, body: { kind: 'heartbeat-edits', ...server.state.store.snapshot() } };
   } }, { cache: new Map([[TAG, 'legacy tag']]) });

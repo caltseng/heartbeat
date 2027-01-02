@@ -338,13 +338,13 @@ Keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, 
 registers one hidden per-user sign-in task. Task Scheduler restarts the
 supervisor, which restarts the helper with backoff.
 `%LOCALAPPDATA%\Heartbeat\sheet-helper` holds `sheet-helper.log`
-(1 MB rotation) and `service.json` (persistent key and pairing secret).
-Commands: `start`, `stop`, `status` (**0** running, **3** stopped), `uninstall`, `pair`.
+(1 MB rotation) and `service.json` (persistent key).
+Commands: `open` (starts if needed), `start`, `stop`, `status` (**0** running, **3** stopped), `uninstall`.
 
 `127.0.0.1:47613` serves exact page/photo names beside `triageFile`.
-`/pair` trades a 15-minute single-use code for an HttpOnly `SameSite=Lax`
-cookie. Cross-site non-navigation requests get 403. API origins (`null`
-or exact `allowedOrigins`) need the key.
+Same-origin pages need no key. Cross-site frames and non-navigation requests
+get 403. API calls need the exact Host and same-origin `Origin` or
+`Sec-Fetch-Site`; `null` and exact `allowedOrigins` need the key.
 
 Headless `gwscli` closes input and uses saved
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
@@ -370,11 +370,11 @@ Set absolute `cli.executable` if off PATH.
 
 #### Owner edits
 
-Private pages save each `heartbeat.` storage edit (except helper keys and view
+Private pages save each `heartbeat.` storage edit (except Sheet-saving state and view
 preferences) to the helper's `heartbeat-edits.jsonl` before showing it
 ([store](../../src/contacts/sheet/edit-store.ts),
 [pages](../../src/contacts/preview/edit-store-client.ts)); storage is a cache.
-Other copies are read-only.
+Other copies are read-only; file copies without unmoved edits open the live page.
 Calls are only `get_spreadsheet` and `update_spreadsheet`. Read-only
 check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
 prints `content.sheets`; keep output private.

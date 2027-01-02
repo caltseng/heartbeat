@@ -2129,7 +2129,7 @@ const contactControl=(role,id='contact-b')=>doc.querySelector('[data-contact-id=
 if(phase===0){
 win.localStorage.clear();
 win.Date.now=()=>Date.parse('2026-12-02T11:59:00.000Z');
-checks.banner=!$('tag-sync-banner').hidden&&$('tag-sync-banner').dataset.state==='token'&&
+checks.banner=!$('tag-sync-banner').hidden&&$('tag-sync-banner').dataset.state==='absent'&&
   $('tag-sync-start').querySelector('a')?.textContent==='Sheet setup guide';
 const hasOneSheetNotice=()=>doc.querySelector('[data-tag-sheet-mode]').textContent==='Using saved Sheet'&&
   doc.body.innerText.split('Using saved Sheet').length===2;

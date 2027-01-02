@@ -712,10 +712,7 @@ historyQuick.pop();window.heartbeatSaving?.changed();drawQuick(true);message('')
 function openSheetSaving(){
 const sheet=$('tag-sheet-saving');if(!sheet)return;
 sheet.open=true;
-const credentials=$('tag-sync-credentials');
-const focus=syncBanner.hidden||credentials.hidden?sheet.querySelector('summary'):
-helperPaused()?$('tag-sync-retry'):$(credentials.open?'tag-sync-key':'tag-sync-key-summary');
-focus.focus();}
+(!syncBanner.hidden&&helperPaused()?$('tag-sync-retry'):sheet.querySelector('summary')).focus();}
 function routeQuick(){
 const hash=location.hash.split('&',1)[0],on=hash===quickHash;
 const fromTab=hash===requestedTabHash;

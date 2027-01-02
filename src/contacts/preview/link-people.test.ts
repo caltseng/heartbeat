@@ -16,7 +16,6 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
 import { HOUSEHOLDS_TAB, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
-import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { readPeopleLinks, validatePeopleLinks } from '../links/link-files.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
@@ -73,7 +72,6 @@ const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
 const owner = 'owner@example.invalid';
 const phone = '+12025550100';
-const HELPER_KEY = 'k'.repeat(43);
 
 // Owner pages save edits only through the helper, so editable browser cases open the fixture's pages from a disposable
 // report-only helper (in a child, because the browser harness blocks this process) with its own edit store.
@@ -85,7 +83,7 @@ const helper = createTriageSync({ sheetBytes: require('node:fs').readFileSync(${
   triageFile: ${JSON.stringify(path.join(preview, 'triage.html'))}, receiptFile: null,
   editStoreFile: ${JSON.stringify(path.join(path.dirname(preview), 'heartbeat-edits.jsonl'))},
   range: { qualified: 'A1:L20', columns: 12, rows: 20 }, allowedOrigins: [], cli: {} },
-  { mode: 'report-only', token: ${JSON.stringify(HELPER_KEY)}, port: 0, execute: () => { throw new Error('offline fake gwscli'); } });
+  { mode: 'report-only', port: 0, execute: () => { throw new Error('offline fake gwscli'); } });
 helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
   const server = spawn(process.execPath, ['--import', 'tsx', '-e', script], { cwd: path.join(__dirname, '..', '..', '..'),
     stdio: ['ignore', 'pipe', 'inherit'] });
@@ -97,8 +95,6 @@ helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
   });
   return name => `http://127.0.0.1:${port}/${name}`;
 }
-// Run in the harness page (same origin as the helper) so the framed owner pages carry the helper key.
-const helperKeyScript = `localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY)},${JSON.stringify(HELPER_KEY)});`;
 
 interface ImportReport {
   identityReview: { autoJoined: number; suggested: number; keptApart: number; gainedActivity: number;
@@ -413,7 +409,7 @@ test('bulk drafts survive reload and block competing matches even when filtered'
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify(review) + end));
   const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
-  const result = JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
+  const result = JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `
 const frame=document.createElement('iframe');
 const checks={};
 const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${review.draftScope}`)};
@@ -465,7 +461,7 @@ test('group link review preserves drafts when reload filters a saved batch membe
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify({ ...data, rows }) + end));
   const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
-  const result = JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
+  const result = JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `
 const frame=document.createElement('iframe');
 const [member,other,shared]=${JSON.stringify(rows.map(row => row.id))};
 const otherTag=${JSON.stringify(rows[1].businessTag)};
@@ -1005,7 +1001,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
   const reviewURL = served('link-people.html'), chartURL = served('connections.html');
   const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', cautioned.id]])}`;
-  const result: { file: ReturnType<typeof linkPeopleFile> } =   JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
+  const result: { file: ReturnType<typeof linkPeopleFile> } =   JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `
 const frame=document.createElement('iframe');
 let phase=0;
 function check(ok,message){if(!ok)throw new Error(message);}
@@ -1242,10 +1238,10 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
   const { direct: directText, shared: sharedText, sharedTooltip, ...rest } = selected as Record<string, unknown>;
   assert.deepEqual(rest, { day: '2026-11-24', sharedHasContactDate: false, unknown: 'No known activity date.' });
-  assert.match(String(directText), /^(?:Last contacted: Nov 24, 2026 · Gmail|Contacted Nov 24 on Gmail)$/);
-  assert.match(String(sharedText), /^Contacted (?:Nov 24 in |in a group chat: Nov 24, 2026 · Messenger)/);
+  assert.match(String(directText), /^(?:Last contacted: Nov 24, 2026 · Gmail|Contacted Nov 24(?:, 2026)? on Gmail)$/);
+  assert.match(String(sharedText), /^Contacted (?:Nov 24(?:, 2026)? in |in a group chat: Nov 24, 2026 · Messenger)/);
   assert.doesNotMatch(String(sharedText), /not one-to-one/);
-  assert.match(String(sharedTooltip), /^Contacted Nov 24 in /, 'the People row shows the group chat date as contact');
+  assert.match(String(sharedTooltip), /^Contacted Nov 24(?:, 2026)? in /, 'the People row shows the group chat date as contact');
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 
@@ -1275,7 +1271,7 @@ test('confirmed links appear in a collapsed Linked section with reversible unlin
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify(review) + end));
   const reviewURL = await serveHelper(t, path.join(output, 'preview'), f.options.sheetFile);
-  const result = JSON.parse(read(path.join(output, 'preview', 'activity.html'), `${helperKeyScript}
+  const result = JSON.parse(read(path.join(output, 'preview', 'activity.html'), `
 const frame=document.createElement('iframe');
 function check(ok,message){if(!ok)throw new Error(message);}
 frame.onload=()=>{
