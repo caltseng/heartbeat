@@ -2,7 +2,7 @@
 
 Run this on every UI change against the [UI language](ui-language.md) and the
 [reference](reference/a-calm-home.png). Check each item on synthetic screenshots
-at 1440x900 and 390x844 and record the pass in the pull request.
+at 1440x900 and 1920x1080 and record the pass in the pull request.
 
 ## Layout
 
@@ -23,8 +23,7 @@ at 1440x900 and 390x844 and record the pass in the pull request.
 
 - [ ] No clipped avatars, photos or initials, including couple avatars.
 - [ ] Only the reference interface icon set, at consistent size and stroke.
-- [ ] The approved wordmark fits the wide sidebar; the approved icon appears in
-  the collapsed top bar and as the favicon.
+- [ ] The approved wordmark fits the sidebar; the approved icon is the favicon.
 - [ ] Common actions are icon-first buttons with a tooltip and an accessible name.
 
 ## States
@@ -38,11 +37,11 @@ at 1440x900 and 390x844 and record the pass in the pull request.
 - [ ] Text and icon contrast meets WCAG AA.
 - [ ] Everything works by keyboard with a visible focus order.
 
-## Narrow width
+## Desktop widths
 
-- [ ] At 390x844 navigation collapses to a top bar menu or bottom tab bar.
-- [ ] The side panel opens as a sheet; nothing is cut off.
-- [ ] Touch targets are at least 44 px.
+- [ ] At 1440x900 and 1920x1080 the sidebar, main and side panel fit together;
+  nothing is cut off.
+- [ ] At 1920x1080 main uses the extra width without stretched or stranded content.
 
 ## Parity
 

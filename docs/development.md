@@ -49,8 +49,8 @@ npm run ci
 - Extend the [publication guard](architecture.md#automated-publication-boundary)
   (`npm run check:private`) and tests for new output locations or artifact names.
 
-Inspect `contacts:demo` at 320/375/797/812px and desktop: evidenced source icons matching the legend,
-simultaneous member names, resting counts, no overflow, 44px controls, keyboard navigation,
+Inspect `contacts:demo` at 1440x900 and 1920x1080: evidenced source icons matching the legend,
+simultaneous member names, resting counts, no overflow, keyboard navigation,
 focus return, no motion and script-disabled fallback.
 
 For Edge timeouts, finish overlapping checks before probing Chrome from the
@@ -75,8 +75,11 @@ when its pages change; otherwise use a polish mode below:
 npm run docs:screenshots
 ```
 
-Capture Connections at 1440x900 and 390x844: mobile details, person focus, and
-dense rings at Fit and both zoom extremes.
+Review UI changes at 1440x900 and 1920x1080. The polish modes below capture
+1440x900 and a narrow width that needs no review; capture 1920x1080 separately.
+
+Capture Connections details, person focus, and dense rings at Fit and both zoom
+extremes.
 
 ```powershell
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"
