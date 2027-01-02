@@ -106,12 +106,11 @@ directory/baseline replacements; out-of-scope runs fail with `refresh_standing_s
 
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and
-verified manifest (CSV-only or saved-People-only exempt). Verify locked Graphiti
+verified manifest (CSV-only/saved-People-only exempt). Verify locked Graphiti
 at build/publication (`rendererDigest`: SHA-256 of LF inline script).
-Check `connections.html` before Chromium (**797 px**, **320 px**) and publication. An unopened
-chart blocks publication.
+Check `connections.html` before Chromium (**797 px**, **320 px**; chart opens) and publication.
 Fresh and resumed builds check Gmail against all targets and `--gmail-previous`,
-then recheck under all target locks before writing. Only `--gmail-remove`
+rechecking under all target locks before writing. Only `--gmail-remove`
 exceptions allow losses. Prepare recoveries; back up/remove obsolete pages;
 copy verified photos/pages, Home last. Never publish exports/manifests.
 
