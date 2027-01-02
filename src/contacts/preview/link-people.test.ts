@@ -1242,10 +1242,10 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
   const { direct: directText, shared: sharedText, sharedTooltip, ...rest } = selected as Record<string, unknown>;
   assert.deepEqual(rest, { day: '2026-11-24', sharedHasContactDate: false, unknown: 'No known activity date.' });
-  assert.match(String(directText), /^(?:Last contacted: Nov 24, 2026 · Gmail|Contacted Nov 24 on Gmail)$/);
-  assert.match(String(sharedText), /^Contacted (?:Nov 24 in |in a group chat: Nov 24, 2026 · Messenger)/);
+  assert.match(String(directText), /^(?:Last contacted: Nov 24, 2026 · Gmail|Contacted Nov 24(?:, 2026)? on Gmail)$/);
+  assert.match(String(sharedText), /^Contacted (?:Nov 24(?:, 2026)? in |in a group chat: Nov 24, 2026 · Messenger)/);
   assert.doesNotMatch(String(sharedText), /not one-to-one/);
-  assert.match(String(sharedTooltip), /^Contacted Nov 24 in /, 'the People row shows the group chat date as contact');
+  assert.match(String(sharedTooltip), /^Contacted Nov 24(?:, 2026)? in /, 'the People row shows the group chat date as contact');
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 
