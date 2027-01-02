@@ -68,18 +68,17 @@ favicon on every workspace page.
 - Pages do not scroll horizontally. Main scrolls vertically; sidebar and panel stay fixed.
 - Do not reserve a blank scrollbar gutter at the outside edge of the workspace.
 
-## Narrow screens
+## Desktop first
 
-Below 900 px wide:
+Heartbeat is optimized for desktop; there is currently no mobile component.
 
-- The sidebar collapses to a top bar with the approved icon, the current page
-  name and a menu button that opens the full navigation, or to a bottom tab bar
-  with Home, Connections, People, Tag and More. Counts and the Sources dot stay
-  visible.
-- Card grids become one column, with 16 px page padding.
-- The side panel becomes a sheet that slides up from the bottom, with a drag handle,
-  a close button and focus moved into it.
-- Touch targets are at least 44 by 44 px.
+- Design and review every page at 1440x900 and 1920x1080.
+- Phone layouts, phone screenshots and touch-size targets are not required.
+- Below 1360 px wide the side panel opens as a sheet with a close button and
+  focus moved into it.
+- Below 900 px wide pages keep their existing compact layout (top bar menu,
+  one-column cards). Keep its automated checks passing, but don't extend it or
+  review its polish.
 
 ## Design tokens
 
